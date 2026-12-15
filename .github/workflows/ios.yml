@@ -1,13 +1,17 @@
-# iPhone için imzasız .ipa üretir. GitHub → Actions → "iOS derle" → Run workflow
+# iPhone için imzasız .ipa üretir. Üç Mac türünde aynı anda dener; hangisi önce boşalırsa o derler.
 name: iOS derle
 
 on:
   workflow_dispatch:
   push:
-    
+
 jobs:
   ios:
-    runs-on: macos-14
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15, macos-26, macos-15-intel]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -34,6 +38,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DurakAlarmi-ipa
+          name: DurakAlarmi-ipa-${{ matrix.mac }}
           path: DurakAlarmi.ipa
           retention-days: 14
