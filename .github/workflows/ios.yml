@@ -3,7 +3,8 @@ name: iOS derle
 
 on:
   workflow_dispatch:
-
+  push:
+    
 jobs:
   ios:
     runs-on: macos-15-intel
