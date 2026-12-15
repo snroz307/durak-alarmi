@@ -1,16 +1,28 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
 
+import 'bekleme.dart';
 import 'veri.dart';
 
 /// Bildirimdeki "Uyandım" düğmesine uygulama kapalıyken basılırsa çağrılır.
 /// Bildirimi kapatmak yeterli olduğu için burada ek iş yapılmıyor.
 @pragma('vm:entry-point')
 void arkaPlanBildirim(NotificationResponse r) {}
+
+/// Alarm nasıl uyarsın: ses + titreşim, yalnız titreşim, yalnız ses.
+enum UyariTuru { sesVeTitresim, titresim, ses }
+
+extension UyariTuruAd on UyariTuru {
+  String get ad => const ['Sesli ve titreşimli', 'Yalnız titreşim', 'Yalnız ses'][index];
+  bool get sesli => this != UyariTuru.titresim;
+  bool get titresimli => this != UyariTuru.ses;
+}
 
 class AlarmDurum {
   final Hat hat;
@@ -19,14 +31,16 @@ class AlarmDurum {
   final double? kalan; // hedefe kalan kuş uçuşu mesafe (m)
   final double? dogruluk; // GPS doğruluğu (m)
   final bool caldi;
+  final UyariTuru tur;
   const AlarmDurum(this.hat, this.hedef, this.esik,
-      {this.kalan, this.dogruluk, this.caldi = false});
+      {this.kalan, this.dogruluk, this.caldi = false, this.tur = UyariTuru.sesVeTitresim});
 
   AlarmDurum yeni({double? kalan, double? dogruluk, bool? caldi}) => AlarmDurum(
       hat, hedef, esik,
       kalan: kalan ?? this.kalan,
       dogruluk: dogruluk ?? this.dogruluk,
-      caldi: caldi ?? this.caldi);
+      caldi: caldi ?? this.caldi,
+      tur: tur);
 }
 
 /// Durak alarmı: konumu arka planda izler, durağa yaklaşınca alarm bildirimi çalar.
@@ -38,11 +52,15 @@ class Alarm {
   static final bildirim = FlutterLocalNotificationsPlugin();
   static final durum = ValueNotifier<AlarmDurum?>(null);
   static StreamSubscription<Position>? _abone;
+  static final _oynatici = AudioPlayer();
+  static Timer? _titret;
+  /// Alarm şu an çalıyor mu (ses/titreşim döngüsü)
+  static final caliyor = ValueNotifier<bool>(false);
 
-  static const _alarmSesi = UriAndroidNotificationSound('content://settings/system/alarm_alert');
   static final _titresim = Int64List.fromList([0, 900, 400, 900, 400, 900]);
 
-  static const _alarmKanal = 'durak_alarmi';
+  static const _alarmKanal = 'durak_alarmi_v2';
+  static const _titresimKanal = 'durak_alarmi_titresim';
   static const _yolKanal = 'yolculuk';
   static const _alarmId = 1;
   static const _yolId = 2;
@@ -58,7 +76,7 @@ class Alarm {
         ),
       ),
       onDidReceiveNotificationResponse: (r) {
-        if (r.actionId == 'uyandim') bildirim.cancel(_alarmId);
+        if (r.actionId == 'uyandim') uyandim();
       },
       onDidReceiveBackgroundNotificationResponse: arkaPlanBildirim,
     );
@@ -70,9 +88,16 @@ class Alarm {
       'Durak alarmı',
       description: 'İneceğin durağa yaklaşınca çalan alarm',
       importance: Importance.max,
-      playSound: true,
-      sound: _alarmSesi,
-      audioAttributesUsage: AudioAttributesUsage.alarm,
+      playSound: false, // alarm sesi uygulamanın kendi oynatıcısından, döngüyle çalar
+      enableVibration: true,
+      vibrationPattern: _titresim,
+    ));
+    await android?.createNotificationChannel(AndroidNotificationChannel(
+      _titresimKanal,
+      'Durak alarmı (titreşim)',
+      description: 'Sessiz, yalnızca titreşen durak alarmı',
+      importance: Importance.max,
+      playSound: false,
       enableVibration: true,
       vibrationPattern: _titresim,
     ));
@@ -113,15 +138,19 @@ class Alarm {
     return null;
   }
 
-  static LocationSettings _konumAyari() {
+  static LocationSettings konumAyari({
+    String baslik = 'Durak alarmı açık',
+    String metin = 'İneceğin durağa yaklaşınca alarm çalacak. Uygulamayı kapatma.',
+    int mesafe = 15,
+  }) {
     if (defaultTargetPlatform == TargetPlatform.android) {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 15,
+        distanceFilter: mesafe,
         intervalDuration: const Duration(seconds: 5),
-        foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: 'Durak alarmı açık',
-          notificationText: 'İneceğin durağa yaklaşınca alarm çalacak. Uygulamayı kapatma.',
+        foregroundNotificationConfig: ForegroundNotificationConfig(
+          notificationTitle: baslik,
+          notificationText: metin,
           enableWakeLock: true,
           setOngoing: true,
         ),
@@ -130,24 +159,26 @@ class Alarm {
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       return AppleSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 15,
+        distanceFilter: mesafe,
         activityType: ActivityType.automotiveNavigation,
         pauseLocationUpdatesAutomatically: false,
         allowBackgroundLocationUpdates: true,
         showBackgroundLocationIndicator: true,
       );
     }
-    return const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 15);
+    return LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: mesafe);
   }
 
   /// Alarmı kurar. [esik] metre kala alarm çalar.
-  static Future<String?> kur(Hat hat, Durak hedef, double esik) async {
+  static Future<String?> kur(Hat hat, Durak hedef, double esik,
+      {UyariTuru tur = UyariTuru.sesVeTitresim}) async {
     final hata = await izinler();
     if (hata != null) return hata;
     await durdur();
-    durum.value = AlarmDurum(hat, hedef, esik);
+    await Bekleme.durdur();
+    durum.value = AlarmDurum(hat, hedef, esik, tur: tur);
 
-    _abone = Geolocator.getPositionStream(locationSettings: _konumAyari()).listen(
+    _abone = Geolocator.getPositionStream(locationSettings: konumAyari()).listen(
       (p) => _konum(p),
       onError: (_) {}, // kısa süreli sinyal kayıplarında takibi bırakma
     );
@@ -162,7 +193,7 @@ class Alarm {
 
     if (!d.caldi && kalan <= d.esik) {
       yeni = yeni.yeni(caldi: true);
-      _cal(d.hedef, kalan);
+      _cal(d.hedef, kalan, d.tur);
     }
     durum.value = yeni;
 
@@ -188,47 +219,91 @@ class Alarm {
     }
   }
 
-  static Future<void> _cal(Durak hedef, double kalan) async {
+  static Future<void> _cal(Durak hedef, double kalan, UyariTuru tur) =>
+      uyar('${hedef.ad} durağına ${mesafeYaz(kalan)} kaldı. Hazırlan.', tur);
+
+  /// Alarmı çalar: ses/titreşim döngüsü + kilit ekranı bildirimi.
+  static Future<void> uyar(String metin, UyariTuru tur, {String baslik = 'UYAN — durağın geliyor'}) async {
+    // 1) Uygulamanın kendi alarmı: sen susturana kadar sürer, iPhone'da sessiz moda rağmen duyulur
+    caliyor.value = true;
+    if (tur.sesli) {
+      try {
+        await _oynatici.setAudioContext(AudioContext(
+          iOS: AudioContextIOS(category: AVAudioSessionCategory.playback),
+          android: AudioContextAndroid(
+            stayAwake: true,
+            contentType: AndroidContentType.sonification,
+            usageType: AndroidUsageType.alarm,
+            audioFocus: AndroidAudioFocus.gainTransient,
+          ),
+        ));
+        await _oynatici.setReleaseMode(ReleaseMode.loop);
+        await _oynatici.play(AssetSource('alarm.wav'), volume: 1.0);
+      } catch (_) {}
+    }
+    if (tur.titresimli) {
+      HapticFeedback.vibrate();
+      _titret?.cancel();
+      _titret = Timer.periodic(const Duration(milliseconds: 1200), (_) => HapticFeedback.vibrate());
+    }
+    // Kendiliğinden 3 dakika sonra sus (pil için)
+    Future.delayed(const Duration(minutes: 3), () { if (caliyor.value) _sustur(); });
+
+    // 2) Bildirim: kilit ekranında görünür, Android'de tam ekran açılır
+    final kanal = tur.sesli ? _alarmKanal : _titresimKanal;
     await bildirim.show(
       _alarmId,
-      'UYAN — durağın geliyor',
-      '${hedef.ad} durağına ${mesafeYaz(kalan)} kaldı. Hazırlan.',
+      baslik,
+      metin,
       NotificationDetails(
         android: AndroidNotificationDetails(
-          _alarmKanal,
-          'Durak alarmı',
+          kanal,
+          tur.sesli ? 'Durak alarmı' : 'Durak alarmı (titreşim)',
           importance: Importance.max,
           priority: Priority.max,
           category: AndroidNotificationCategory.alarm,
           fullScreenIntent: true,
-          sound: _alarmSesi,
-          audioAttributesUsage: AudioAttributesUsage.alarm,
-          enableVibration: true,
+          playSound: false, // ses uygulamanın kendi oynatıcısından geliyor
+          enableVibration: tur.titresimli,
           vibrationPattern: _titresim,
           ongoing: true,
           autoCancel: false,
-          // FLAG_INSISTENT: kullanıcı kapatana kadar ses tekrar eder
-          additionalFlags: Int32List.fromList(<int>[4]),
           actions: const [
             AndroidNotificationAction('uyandim', 'Uyandım', cancelNotification: true, showsUserInterface: true),
           ],
         ),
         iOS: const DarwinNotificationDetails(
           presentAlert: true,
-          presentSound: true,
+          presentSound: false,
           interruptionLevel: InterruptionLevel.timeSensitive,
         ),
       ),
     );
   }
 
-  static Future<void> uyandim() => bildirim.cancel(_alarmId);
+  static Future<void> _sustur() async {
+    caliyor.value = false;
+    _titret?.cancel();
+    _titret = null;
+    try { await _oynatici.stop(); } catch (_) {}
+  }
+
+  static Future<void> uyandim() async {
+    await _sustur();
+    await bildirim.cancel(_alarmId);
+  }
+
+  /// Ayarlar ekranında uyarıyı denemek için 3 saniyelik örnek
+  static Future<void> dene(UyariTuru tur) async {
+    await _cal(const Durak('test', 'Deneme durağı', 0, 0), 0, tur);
+    Future.delayed(const Duration(seconds: 3), uyandim);
+  }
 
   static Future<void> durdur({bool alarmKalsin = false}) async {
     await _abone?.cancel();
     _abone = null;
     durum.value = null;
     await bildirim.cancel(_yolId);
-    if (!alarmKalsin) await bildirim.cancel(_alarmId);
+    if (!alarmKalsin) await uyandim();
   }
 }

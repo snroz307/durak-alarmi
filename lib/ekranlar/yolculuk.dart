@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../alarm.dart';
 import '../veri.dart';
@@ -17,6 +18,24 @@ class _YolculukEkraniState extends State<YolculukEkrani> {
   int _once = 1; // 0 = varınca, 1 = 1 durak önce, 2 = 2 durak önce
   String? _mesaj;
   bool _bekle = false;
+  UyariTuru _tur = UyariTuru.sesVeTitresim;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((p) {
+      final i = p.getInt('uyari_turu');
+      if (i != null && i >= 0 && i < UyariTuru.values.length && mounted) {
+        setState(() => _tur = UyariTuru.values[i]);
+      }
+    });
+  }
+
+  Future<void> _turSec(UyariTuru t) async {
+    setState(() => _tur = t);
+    final p = await SharedPreferences.getInstance();
+    await p.setInt('uyari_turu', t.index);
+  }
 
   /// Alarmın çalacağı mesafe: hedeften [_once] önceki durak ile hedef arası (+60 m pay).
   double _esik() {
@@ -28,7 +47,7 @@ class _YolculukEkraniState extends State<YolculukEkrani> {
 
   Future<void> _kur() async {
     setState(() { _bekle = true; _mesaj = null; });
-    final hata = await Alarm.kur(_hat!, _hat!.duraklar[_hedef!], _esik());
+    final hata = await Alarm.kur(_hat!, _hat!.duraklar[_hedef!], _esik(), tur: _tur);
     if (mounted) setState(() { _bekle = false; _mesaj = hata; });
   }
 
@@ -115,7 +134,27 @@ class _YolculukEkraniState extends State<YolculukEkrani> {
           padding: const EdgeInsets.only(top: 8),
           child: Text('Alarm, durağa yaklaşık ${mesafeYaz(_esik())} kala çalacak.'),
         ),
-      const SizedBox(height: 20),
+      const SizedBox(height: 16),
+      Text('Nasıl uyarılayım?', style: t.titleMedium),
+      const SizedBox(height: 8),
+      SegmentedButton<UyariTuru>(
+        segments: const [
+          ButtonSegment(value: UyariTuru.sesVeTitresim, icon: Icon(Icons.notifications_active), label: Text('Ses + titreşim')),
+          ButtonSegment(value: UyariTuru.titresim, icon: Icon(Icons.vibration), label: Text('Titreşim')),
+          ButtonSegment(value: UyariTuru.ses, icon: Icon(Icons.volume_up), label: Text('Ses')),
+        ],
+        selected: {_tur},
+        onSelectionChanged: (s) => _turSec(s.first),
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: () => Alarm.dene(_tur),
+          icon: const Icon(Icons.play_arrow),
+          label: const Text('Uyarıyı 3 saniye dene'),
+        ),
+      ),
+      const SizedBox(height: 8),
       FilledButton.icon(
         style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
         onPressed: h == null || _hedef == null || _bekle ? null : _kur,
@@ -127,7 +166,7 @@ class _YolculukEkraniState extends State<YolculukEkrani> {
       if (_mesaj != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_mesaj!)),
       const SizedBox(height: 16),
       const Text(
-        'İpucu: Uyumadan önce telefonun sesini aç ve uygulamayı son uygulamalar ekranından kaydırıp kapatma. '
+        'İpucu: Alarm sesi telefon sessizdeyken de çalar; ses düzeyini medya sesinden ayarla. Uygulamayı son uygulamalar ekranından kaydırıp kapatma. '
         'Bildirim çubuğundaki "Durak alarmı açık" bildirimi takibin sürdüğünü gösterir.',
         style: TextStyle(fontSize: 13),
       ),
@@ -149,13 +188,21 @@ class _YolculukEkraniState extends State<YolculukEkrani> {
       Text('Alarm ${mesafeYaz(d.esik)} kala çalacak'
           '${d.dogruluk == null ? '' : ' · GPS doğruluğu ±${d.dogruluk!.round()} m'}'),
       const SizedBox(height: 24),
-      if (d.caldi)
-        FilledButton.icon(
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(64)),
-          onPressed: Alarm.uyandim,
-          icon: const Icon(Icons.alarm_off),
-          label: const Text('Uyandım, alarmı sustur'),
-        ),
+      ValueListenableBuilder<bool>(
+        valueListenable: Alarm.caliyor,
+        builder: (_, c, __) => !c
+            ? const SizedBox.shrink()
+            : FilledButton.icon(
+                style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(72),
+                    backgroundColor: renk.error,
+                    foregroundColor: renk.onError),
+                onPressed: Alarm.uyandim,
+                icon: const Icon(Icons.alarm_off, size: 32),
+                label: const Text('Uyandım, alarmı sustur', style: TextStyle(fontSize: 18)),
+              ),
+      ),
+      Text('Uyarı: ${d.tur.ad}', style: const TextStyle(fontSize: 13)),
       const SizedBox(height: 12),
       OutlinedButton(
         style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),

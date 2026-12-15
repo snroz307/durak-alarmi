@@ -96,3 +96,37 @@ class _AramaListesiState<T> extends State<_AramaListesi<T>> {
     );
   }
 }
+
+/// Hangi durak kodundan hangi hatlar geçiyor (bir kez hesaplanır).
+Map<String, List<String>>? _durakHatlari;
+Map<String, List<String>> durakHatlari() {
+  if (_durakHatlari != null) return _durakHatlari!;
+  final m = <String, Set<String>>{};
+  for (final h in Veri.hatlar) {
+    for (final d in h.duraklar) {
+      m.putIfAbsent(d.kod, () => <String>{}).add(h.id);
+    }
+  }
+  return _durakHatlari = m.map((k, v) => MapEntry(k, v.toList()..sort()));
+}
+
+/// Tüm duraklar arasından aramalı seçim (ad veya kod ile).
+Future<Durak?> tumDuraklardanSec(BuildContext context) {
+  final hatlar = durakHatlari();
+  final liste = Veri.duraklar.values.toList()..sort((a, b) => a.ad.compareTo(b.ad));
+  return showModalBottomSheet<Durak>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => _AramaListesi<Durak>(
+      ipucu: 'Durak adı veya kodu: Millet, Konevi, 1523…',
+      ogeler: liste,
+      eslesir: (d, q) => kucuk(d.ad).contains(q) || d.kod.startsWith(q),
+      baslik: (d) => d.ad,
+      altBaslik: (d) {
+        final h = hatlar[d.kod] ?? const [];
+        return 'Kod ${d.kod.toUpperCase()}${h.isEmpty ? '' : ' · ${h.take(6).join(', ')}${h.length > 6 ? '…' : ''}'}';
+      },
+    ),
+  );
+}

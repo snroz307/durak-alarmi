@@ -13,6 +13,8 @@ dependencies:
   flutter_local_notifications: ^17.2.3
   shared_preferences: ^2.3.2
   image_picker: ^1.1.2
+  audioplayers: ^6.1.0
+  http: ^1.2.2
 
 dev_dependencies:
   flutter_test:
@@ -25,3 +27,4 @@ flutter:
     - assets/hatlar.json
     - assets/duraklar.json
     - assets/yogunluk.json
+    - assets/alarm.wav

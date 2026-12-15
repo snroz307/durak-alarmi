@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 
 import 'alarm.dart';
 import 'ekranlar/ariza.dart';
+import 'ekranlar/bekle.dart';
 import 'ekranlar/yogunluk.dart';
 import 'ekranlar/yolculuk.dart';
-import 'ekranlar/yorumlar.dart';
+import 'ekranlar/topluluk.dart';
 import 'veri.dart';
 
 Future<void> main() async {
@@ -38,7 +39,7 @@ class AnaSayfa extends StatefulWidget {
 
 class _AnaSayfaState extends State<AnaSayfa> {
   int _sekme = 0;
-  static const _ekranlar = [YolculukEkrani(), YogunlukEkrani(), YorumlarEkrani(), ArizaEkrani()];
+  static const _ekranlar = [YolculukEkrani(), BekleEkrani(), YogunlukEkrani(), ToplulukEkrani(), ArizaEkrani()];
 
   @override
   Widget build(BuildContext context) {
@@ -49,8 +50,9 @@ class _AnaSayfaState extends State<AnaSayfa> {
         onDestinationSelected: (i) => setState(() => _sekme = i),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.alarm), label: 'Alarm'),
+          NavigationDestination(icon: Icon(Icons.departure_board), label: 'Bekle'),
           NavigationDestination(icon: Icon(Icons.groups), label: 'Yoğunluk'),
-          NavigationDestination(icon: Icon(Icons.star_outline), label: 'Yorumlar'),
+          NavigationDestination(icon: Icon(Icons.forum_outlined), label: 'Topluluk'),
           NavigationDestination(icon: Icon(Icons.report_problem_outlined), label: 'Arıza'),
         ],
       ),

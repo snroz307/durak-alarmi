@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../sunucu.dart';
 import '../veri.dart';
 
 class YogunlukEkrani extends StatefulWidget {
@@ -14,6 +15,21 @@ class _YogunlukEkraniState extends State<YogunlukEkrani> {
   int _gun = gunTipi(DateTime.now());
   int _saat = DateTime.now().hour;
   static const _gunler = ['Hafta içi', 'Cumartesi', 'Pazar'];
+  Map<String, DolulukOzet>? _yolcu;
+
+  @override
+  void initState() {
+    super.initState();
+    _yolcuGetir();
+  }
+
+  Future<void> _yolcuGetir() async {
+    if (!Sunucu.hazir) return;
+    try {
+      final m = await Sunucu.doluluklar();
+      if (mounted) setState(() => _yolcu = m);
+    } catch (_) {}
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +42,23 @@ class _YogunlukEkraniState extends State<YogunlukEkrani> {
     final ilk = liste.take(30).toList();
     final enCok = ilk.isEmpty ? 1 : ilk.first.value.binis;
 
-    return ListView(padding: const EdgeInsets.all(20), children: [
+    final yolcu = (_yolcu ?? {}).entries.toList()..sort((a, b) => b.value.ortalama.compareTo(a.value.ortalama));
+    return RefreshIndicator(onRefresh: _yolcuGetir, child: ListView(padding: const EdgeInsets.all(20), children: [
+      if (yolcu.isNotEmpty) ...[
+        Text('Yolcular şu an ne diyor?', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+        const Text('Son 45 dakikadaki doluluk bildirimleri (Topluluk sekmesinden bildirilir).', style: TextStyle(fontSize: 13)),
+        for (final e in yolcu.take(10))
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            leading: SizedBox(width: 56, child: Text(e.key, style: const TextStyle(fontWeight: FontWeight.w800))),
+            title: Text(e.value.ad, style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: [Colors.grey, const Color(0xFF1F9D55), const Color(0xFFE8A100), const Color(0xFFE4002B)][e.value.ortalama.round().clamp(1, 4) - 1])),
+            trailing: Text('${e.value.adet} bildirim · ${once(e.value.son)}', style: const TextStyle(fontSize: 12)),
+          ),
+        const Divider(height: 32),
+      ],
       Text('Hangi hat yoğun?', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
       const SizedBox(height: 6),
       const Text(
@@ -74,7 +106,7 @@ class _YogunlukEkraniState extends State<YogunlukEkrani> {
               style: TextStyle(color: e.value.renk, fontWeight: FontWeight.w700)),
           onTap: () => _profil(context, e.key),
         ),
-    ]);
+    ]));
   }
 
   void _profil(BuildContext context, String ana) {
