@@ -32,9 +32,9 @@ flutter:
 
 # Uygulama simgesi: `dart run flutter_launcher_icons` ile tüm boyutlar üretilir.
 flutter_launcher_icons:
-  image_path: assets/simge/simge.png
+  image_path: simge.png
   ios: true
   remove_alpha_ios: true
   android: true
   adaptive_icon_background: "#FFC107"
-  adaptive_icon_foreground: assets/simge/simge_on.png
+  adaptive_icon_foreground: simge_on.png
