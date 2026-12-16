@@ -4,15 +4,24 @@ import 'package:flutter/services.dart';
 import 'alarm.dart';
 import 'ekranlar/ariza.dart';
 import 'ekranlar/bekle.dart';
+import 'ekranlar/giris.dart';
+import 'ekranlar/harita.dart';
+import 'ekranlar/kvkk.dart';
+import 'ekranlar/topluluk.dart';
 import 'ekranlar/yogunluk.dart';
 import 'ekranlar/yolculuk.dart';
-import 'ekranlar/topluluk.dart';
+import 'hesap.dart';
+import 'paylasim.dart';
+import 'sehir.dart';
 import 'veri.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Veri.yukle();
+  await Sehirler.yukle();
+  final il = Sehirler.secili.value;
+  await Veri.yukle(il.veriVar ? il.plaka : 42);
   await Alarm.baslat();
+  await Hesap.yukle();
   runApp(const Uygulama());
 }
 
@@ -171,47 +180,122 @@ class Uygulama extends StatelessWidget {
 
 class AnaSayfa extends StatefulWidget {
   const AnaSayfa({super.key});
+
+  /// Seçili alt sekme (ekranlar arası geçiş için)
+  static final sekme = ValueNotifier<int>(0);
+
   @override
   State<AnaSayfa> createState() => _AnaSayfaState();
 }
 
 class _AnaSayfaState extends State<AnaSayfa> {
-  int _sekme = 0;
-  static const _ekranlar = [YolculukEkrani(), BekleEkrani(), YogunlukEkrani(), ToplulukEkrani(), ArizaEkrani()];
-  static const _altBaslik = ['Durak alarmı', 'Otobüs bekle', 'Hat yoğunluğu', 'Yolcular ne diyor?', 'Arıza bildir'];
+  static const _altBaslik = ['Durak alarmı', 'Otobüs bekle', 'Canlı harita', 'Hat yoğunluğu', 'Yolcular ne diyor?'];
+
+  @override
+  void initState() {
+    super.initState();
+    // İlk açılışta il sorulur (konumdan bulunabilir)
+    if (!Sehirler.secildi) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        final s = await sehirSec(context, ilk: true);
+        if (s == null) await Sehirler.sec(Sehirler.secili.value);
+      });
+    }
+  }
+
+  Widget _ekran(int i, Sehir s) {
+    switch (i) {
+      case 0:
+        return s.veriVar ? const YolculukEkrani() : const _VeriYok('Durak alarmı');
+      case 1:
+        return s.veriVar ? const BekleEkrani() : const _VeriYok('Otobüs bekleme');
+      case 2:
+        return const HaritaEkrani();
+      case 3:
+        return const YogunlukEkrani();
+      default:
+        return const ToplulukEkrani();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       // Sarı başlığın üstünde saat ve pil simgeleri koyu görünsün
       value: SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent),
-      child: Scaffold(
-        body: Column(children: [
-          _Baslik(altBaslik: _altBaslik[_sekme]),
-          Expanded(child: IndexedStack(index: _sekme, children: _ekranlar)),
-        ]),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _sekme,
-          onDestinationSelected: (i) => setState(() => _sekme = i),
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.alarm_outlined), selectedIcon: Icon(Icons.alarm), label: 'Alarm'),
-            NavigationDestination(
-                icon: Icon(Icons.departure_board_outlined), selectedIcon: Icon(Icons.departure_board), label: 'Bekle'),
-            NavigationDestination(icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups), label: 'Yoğunluk'),
-            NavigationDestination(icon: Icon(Icons.forum_outlined), selectedIcon: Icon(Icons.forum), label: 'Topluluk'),
-            NavigationDestination(
-                icon: Icon(Icons.report_problem_outlined), selectedIcon: Icon(Icons.report_problem), label: 'Arıza'),
-          ],
+      child: ValueListenableBuilder<int>(
+        valueListenable: AnaSayfa.sekme,
+        builder: (context, sekme, _) => ValueListenableBuilder<Sehir>(
+          valueListenable: Sehirler.secili,
+          builder: (context, sehir, _) => Scaffold(
+            body: Column(children: [
+              _Baslik(altBaslik: _altBaslik[sekme], sehir: sehir),
+              Expanded(
+                child: IndexedStack(
+                  index: sekme,
+                  children: [for (var i = 0; i < 5; i++) KeyedSubtree(key: ValueKey('${sehir.veriVar ? sehir.plaka : 0}-$i'), child: _ekran(i, sehir))],
+                ),
+              ),
+            ]),
+            bottomNavigationBar: NavigationBar(
+              selectedIndex: sekme,
+              onDestinationSelected: (i) => AnaSayfa.sekme.value = i,
+              destinations: const [
+                NavigationDestination(icon: Icon(Icons.alarm_outlined), selectedIcon: Icon(Icons.alarm), label: 'Alarm'),
+                NavigationDestination(
+                    icon: Icon(Icons.departure_board_outlined), selectedIcon: Icon(Icons.departure_board), label: 'Bekle'),
+                NavigationDestination(icon: Icon(Icons.map_outlined), selectedIcon: Icon(Icons.map), label: 'Harita'),
+                NavigationDestination(icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups), label: 'Yoğunluk'),
+                NavigationDestination(icon: Icon(Icons.forum_outlined), selectedIcon: Icon(Icons.forum), label: 'Topluluk'),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
+/// Resmi durak verisi olmayan illerde alarm/bekleme sekmeleri yerine gösterilir.
+class _VeriYok extends StatelessWidget {
+  final String ozellik;
+  const _VeriYok(this.ozellik);
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final s = Sehirler.secili.value;
+    return ListView(padding: const EdgeInsets.all(20), children: [
+      Text('$ozellik ${s.ad}\'da henüz yok', style: t.headlineSmall),
+      const SizedBox(height: 10),
+      Text(
+        '${s.ad} için resmi durak ve hat verisi henüz uygulamada bulunmuyor. Veri eklendiğinde bu özellik açılacak.\n\n'
+        'Bu sırada yolcuların canlı paylaştığı otobüsleri haritada görebilir, sen de otobüsteyken '
+        'konumunu paylaşarak diğer yolculara yardım edebilirsin.',
+      ),
+      const SizedBox(height: 18),
+      FilledButton.icon(
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+        onPressed: () => AnaSayfa.sekme.value = 2,
+        icon: const Icon(Icons.map),
+        label: const Text('Canlı haritaya git'),
+      ),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+        onPressed: () => sehirSec(context),
+        icon: const Icon(Icons.place),
+        label: const Text('İl değiştir'),
+      ),
+    ]);
+  }
+}
+
 // Her ekranın üstündeki sarı marka şeridi
 class _Baslik extends StatelessWidget {
-  const _Baslik({required this.altBaslik});
+  const _Baslik({required this.altBaslik, required this.sehir});
   final String altBaslik;
+  final Sehir sehir;
 
   @override
   Widget build(BuildContext context) {
@@ -223,7 +307,7 @@ class _Baslik extends StatelessWidget {
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+          padding: const EdgeInsets.fromLTRB(18, 10, 10, 14),
           child: Row(children: [
             const _Logo(),
             const SizedBox(width: 12),
@@ -239,19 +323,137 @@ class _Baslik extends StatelessWidget {
                 ),
               ]),
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(color: koyu, borderRadius: BorderRadius.circular(20)),
-              child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.place, size: 15, color: sari),
-                SizedBox(width: 4),
-                Text('Konya', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
-              ]),
+            InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => sehirSec(context),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(color: koyu, borderRadius: BorderRadius.circular(20)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.place, size: 15, color: sari),
+                  const SizedBox(width: 4),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 96),
+                    child: Text(sehir.ad,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+                  ),
+                  const Icon(Icons.expand_more, size: 16, color: Colors.white70),
+                ]),
+              ),
+            ),
+            ValueListenableBuilder<Kullanici?>(
+              valueListenable: Hesap.durum,
+              builder: (context, k, _) => IconButton(
+                tooltip: 'Hesabım',
+                onPressed: () => _hesapMenusu(context),
+                icon: CircleAvatar(
+                  radius: 16,
+                  backgroundColor: koyu,
+                  child: k?.takmaAd != null
+                      ? Text(k!.takmaAd!.substring(0, 1).toUpperCase(),
+                          style: const TextStyle(color: sari, fontWeight: FontWeight.w900))
+                      : const Icon(Icons.person, size: 18, color: sari),
+                ),
+              ),
             ),
           ]),
         ),
       ),
     );
+  }
+}
+
+void _sayfaAc(BuildContext context, String baslik, Widget govde) {
+  Navigator.of(context).push(MaterialPageRoute(
+    builder: (_) => Scaffold(appBar: AppBar(title: Text(baslik)), body: govde),
+  ));
+}
+
+/// Hesap, arıza bildirimi, KVKK ve hesap silme menüsü.
+void _hesapMenusu(BuildContext context) {
+  final k = Hesap.durum.value;
+  showModalBottomSheet(
+    context: context,
+    useSafeArea: true,
+    builder: (ctx) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(
+          leading: const Icon(Icons.account_circle),
+          title: Text(k == null ? 'Giriş yap / Kayıt ol' : (k.takmaAd ?? 'Takma adını seç')),
+          subtitle: Text(k == null ? 'Paylaşım yapmak için' : k.eposta),
+          onTap: () {
+            Navigator.pop(ctx);
+            if (!Hesap.hazir) girisGerekli(context);
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.report_problem_outlined),
+          title: const Text('Arıza bildir'),
+          onTap: () {
+            Navigator.pop(ctx);
+            _sayfaAc(context, 'Arıza bildir', const ArizaEkrani());
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.privacy_tip_outlined),
+          title: const Text('KVKK Aydınlatma Metni'),
+          onTap: () {
+            Navigator.pop(ctx);
+            kvkkAc(context);
+          },
+        ),
+        if (k != null) ...[
+          ListTile(
+            leading: const Icon(Icons.logout),
+            title: const Text('Çıkış yap'),
+            onTap: () async {
+              Navigator.pop(ctx);
+              await Paylasim.durdur();
+              await Hesap.cikis();
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.delete_forever, color: kirmizi),
+            title: const Text('Hesabımı ve verilerimi sil', style: TextStyle(color: kirmizi)),
+            onTap: () {
+              Navigator.pop(ctx);
+              _hesapSil(context);
+            },
+          ),
+        ],
+      ]),
+    ),
+  );
+}
+
+Future<void> _hesapSil(BuildContext context) async {
+  final evet = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Hesabın silinsin mi?'),
+      content: const Text(
+          'Hesabın, takma adın ve bütün paylaşımların kalıcı olarak silinir. Bu işlem geri alınamaz.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: kirmizi, foregroundColor: Colors.white),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Kalıcı olarak sil'),
+        ),
+      ],
+    ),
+  );
+  if (evet != true || !context.mounted) return;
+  final m = ScaffoldMessenger.of(context);
+  try {
+    await Paylasim.durdur();
+    await Hesap.hesapSil();
+    m.showSnackBar(const SnackBar(content: Text('Hesabın ve bütün verilerin silindi.')));
+  } on SunucuHatasi catch (e) {
+    m.showSnackBar(SnackBar(content: Text(e.mesaj)));
+  } catch (_) {
+    m.showSnackBar(const SnackBar(content: Text('Silinemedi, internetini kontrol edip tekrar dene.')));
   }
 }
 

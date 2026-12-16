@@ -1,10 +1,12 @@
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
+import 'hesap.dart';
+import 'sehir.dart';
 import 'sunucu_ayar.dart';
+
+export 'hesap.dart' show SunucuHatasi;
 
 /// Topluluk gönderisi: anlık durum, soru, cevap, doluluk bildirimi ya da hat puanı.
 class Gonderi {
@@ -17,7 +19,9 @@ class Gonderi {
   final String takmaAd;
   final int? deger; // doluluk 1-4 ya da puan 1-5
   final int? ustId; // cevaplar için sorunun id'si
-  const Gonderi(this.id, this.zaman, this.tur, this.hat, this.durak, this.metin, this.takmaAd, this.deger, this.ustId);
+  final bool dogrulandi; // doluluk: konumla otobüste olduğu doğrulandı mı
+  const Gonderi(this.id, this.zaman, this.tur, this.hat, this.durak, this.metin, this.takmaAd, this.deger, this.ustId,
+      this.dogrulandi);
 
   factory Gonderi.json(Map<String, dynamic> j) => Gonderi(
         (j['id'] as num).toInt(),
@@ -29,69 +33,70 @@ class Gonderi {
         (j['takma_ad'] as String?) ?? 'Yolcu',
         (j['deger'] as num?)?.toInt(),
         (j['ust_id'] as num?)?.toInt(),
+        (j['dogrulandi'] as bool?) ?? false,
       );
 }
 
-const dolulukAdlari = ['', 'Boş', 'Rahat', 'Kalabalık', 'Tıklım tıklım'];
+const dolulukAdlari = ['', 'Boş', 'Orta', 'Dolu', 'Aşırı dolu'];
 
-/// Yolcuların son bildirimlerinden bir hattın doluluk özeti.
+/// Yolcuların son 20 dakikadaki bildirimlerinden bir hattın doluluk özeti.
 class DolulukOzet {
   final double ortalama; // 1-4
   final int adet;
+  final int dogrulanan;
   final DateTime son;
-  const DolulukOzet(this.ortalama, this.adet, this.son);
+  const DolulukOzet(this.ortalama, this.adet, this.dogrulanan, this.son);
   String get ad => dolulukAdlari[ortalama.round().clamp(1, 4)];
+}
+
+/// Yolcunun paylaştığı canlı otobüs konumu (kim olduğu bilinmez).
+class CanliOtobus {
+  final String oturum;
+  final String hat;
+  final double lat;
+  final double lng;
+  final double? hiz; // m/sn
+  final DateTime zaman;
+  const CanliOtobus(this.oturum, this.hat, this.lat, this.lng, this.hiz, this.zaman);
 }
 
 String once(DateTime t) {
   final d = DateTime.now().difference(t);
-  if (d.inMinutes < 1) return 'az önce';
+  if (d.inSeconds < 60) return 'az önce';
   if (d.inMinutes < 60) return '${d.inMinutes} dk önce';
   if (d.inHours < 24) return '${d.inHours} sa önce';
   return '${d.inDays} gün önce';
 }
 
-/// Supabase'in REST arayüzü (ek paket gerektirmez).
+/// Supabase REST arayüzü. Okuma herkese açık; yazma işlemleri giriş ister ve sunucu işlevinden geçer.
 class Sunucu {
   static bool get hazir => supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
+  static String get _il => Sehirler.secili.value.kod;
+  static const _sure = Duration(seconds: 15);
+  static const _sutunlar = 'id,olusturma,tur,il,hat,durak,metin,takma_ad,deger,ust_id,dogrulandi';
 
-  // Eski tip "anon" anahtarı (eyJ… ile başlar) Authorization'da da gönderilir;
-  // yeni tip "publishable" anahtar (sb_publishable_…) yalnızca apikey başlığında.
-  static Map<String, String> get _baslik => {
-        'apikey': supabaseAnonKey,
-        if (supabaseAnonKey.startsWith('eyJ')) 'Authorization': 'Bearer $supabaseAnonKey',
-        'Content-Type': 'application/json',
-      };
+  static Future<Map<String, String>> _baslik({bool girisZorunlu = false}) async {
+    final t = await Hesap.token();
+    if (t == null && girisZorunlu) throw const SunucuHatasi('Bunun için giriş yapmalısın.');
+    return {
+      'apikey': supabaseAnonKey,
+      if (t != null) 'Authorization': 'Bearer $t',
+      if (t == null && supabaseAnonKey.startsWith('eyJ')) 'Authorization': 'Bearer $supabaseAnonKey',
+      'Content-Type': 'application/json',
+    };
+  }
 
   static Uri _adres(String yol, [Map<String, String>? q]) =>
       Uri.parse('$supabaseUrl/rest/v1/$yol').replace(queryParameters: q);
 
-  /// Kullanıcının takma adı ve bu kuruluma özel rastgele kimlik (şikâyet/spam takibi için).
-  static Future<(String, String)> kimlik() async {
-    final p = await SharedPreferences.getInstance();
-    var c = p.getString('cihaz_id');
-    if (c == null) {
-      final r = Random.secure();
-      c = List.generate(16, (_) => r.nextInt(16).toRadixString(16)).join();
-      await p.setString('cihaz_id', c);
-    }
-    return (p.getString('takma_ad') ?? '', c);
-  }
-
-  static Future<void> takmaAdKaydet(String ad) async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('takma_ad', ad.trim());
-  }
-
-  /// Kişisel bilgi ve bağlantı paylaşımını engelle (gizlilik için).
+  /// Kullanıcı tarafında hızlı ön kontrol (asıl denetim sunucuda yapılır).
   static String? metinKontrol(String m) {
     final t = m.trim();
     if (t.isEmpty) return 'Bir şey yazmalısın.';
     if (t.length > 280) return 'En fazla 280 karakter.';
     if (RegExp(r'https?://|www\.', caseSensitive: false).hasMatch(t)) return 'Bağlantı paylaşılamaz.';
-    if (RegExp(r'(\+?90|0)?\s*5\d{2}\s*\d{3}\s*\d{2}\s*\d{2}').hasMatch(t)) {
-      return 'Telefon numarası paylaşılamaz.';
-    }
+    if (RegExp(r'(\+?90|0)?\s*5\d{2}\s*\d{3}\s*\d{2}\s*\d{2}').hasMatch(t)) return 'Telefon numarası paylaşılamaz.';
+    if (RegExp(r'[\w.+-]+@[\w-]+\.[\w.]+').hasMatch(t)) return 'E-posta adresi paylaşılamaz.';
     return null;
   }
 
@@ -102,21 +107,24 @@ class Sunucu {
     Duration? son,
     int limit = 60,
   }) async {
-    if (!hazir) throw Exception('Sunucu ayarlanmadı');
+    if (!hazir) throw const SunucuHatasi('Sunucu ayarlanmadı');
     final q = <String, String>{
-      'select': '*',
+      'select': _sutunlar,
       'tur': 'in.(${turler.join(',')})',
       'order': 'olusturma.desc',
       'limit': '$limit',
     };
+    if (ustId == null) q['il'] = 'eq.$_il';
     if (hat != null) q['hat'] = 'eq.$hat';
     if (ustId != null) q['ust_id'] = 'eq.$ustId';
     if (son != null) q['olusturma'] = 'gte.${DateTime.now().toUtc().subtract(son).toIso8601String()}';
-    final r = await http.get(_adres('gonderiler', q), headers: _baslik).timeout(const Duration(seconds: 15));
-    if (r.statusCode != 200) throw Exception('Sunucu hatası ${r.statusCode}');
+    final r = await http.get(_adres('gonderiler', q), headers: await _baslik()).timeout(_sure);
+    if (r.statusCode != 200) throw SunucuHatasi('Sunucu hatası ${r.statusCode}');
     return (jsonDecode(r.body) as List).map((e) => Gonderi.json(e as Map<String, dynamic>)).toList();
   }
 
+  /// Anlık durum, soru, cevap ya da puan gönderir. Sunucuda yapay zekâ denetiminden geçer;
+  /// uygun bulunmazsa sebebiyle birlikte [SunucuHatasi] fırlatır.
   static Future<void> gonder({
     required String tur,
     String metin = '',
@@ -125,45 +133,122 @@ class Sunucu {
     int? deger,
     int? ustId,
   }) async {
-    if (!hazir) throw Exception('Sunucu ayarlanmadı');
-    final (ad, cihaz) = await kimlik();
-    final r = await http
-        .post(_adres('gonderiler'),
-            headers: {..._baslik, 'Prefer': 'return=minimal'},
-            body: jsonEncode({
-              'tur': tur,
-              'metin': metin.trim(),
-              'hat': hat,
-              'durak': durak,
-              'deger': deger,
-              'ust_id': ustId,
-              'takma_ad': ad.isEmpty ? 'Yolcu' : ad,
-              'cihaz': cihaz,
-            }))
-        .timeout(const Duration(seconds: 15));
-    if (r.statusCode != 201 && r.statusCode != 200 && r.statusCode != 204) {
-      throw Exception('Gönderilemedi (${r.statusCode})');
-    }
+    await Hesap.islev({
+      'islem': 'gonderi',
+      'tur': tur,
+      'il': _il,
+      'metin': metin.trim(),
+      'hat': hat,
+      'durak': durak,
+      'deger': deger,
+      'ust_id': ustId,
+    });
+  }
+
+  /// Doluluk bildirimi. Konum yalnızca sunucuda "otobüste mi?" kontrolü için kullanılır, kaydedilmez.
+  /// Dönen değer: bildirim konumla doğrulandı mı.
+  static Future<bool> dolulukBildir({
+    required String hat,
+    required int deger,
+    required double lat,
+    required double lng,
+    required double dogruluk,
+  }) async {
+    final j = await Hesap.islev({
+      'islem': 'doluluk',
+      'il': _il,
+      'hat': hat,
+      'deger': deger,
+      'lat': lat,
+      'lng': lng,
+      'dogruluk': dogruluk,
+    });
+    return (j['dogrulandi'] as bool?) ?? false;
   }
 
   static Future<void> sikayet(int id) async {
-    if (!hazir) return;
-    await http
-        .post(_adres('rpc/sikayet_et'), headers: _baslik, body: jsonEncode({'gid': id}))
-        .timeout(const Duration(seconds: 15));
+    final r = await http
+        .post(_adres('rpc/sikayet_et'), headers: await _baslik(girisZorunlu: true), body: jsonEncode({'gid': id}))
+        .timeout(_sure);
+    if (r.statusCode >= 300) throw SunucuHatasi('Bildirilemedi (${r.statusCode})');
   }
 
-  /// Son [son] süredeki doluluk bildirimlerinin hat bazında özeti.
-  static Future<Map<String, DolulukOzet>> doluluklar({Duration son = const Duration(minutes: 45)}) async {
-    final l = await liste(turler: ['doluluk'], son: son, limit: 500);
-    final top = <String, List<Gonderi>>{};
-    for (final g in l) {
-      if (g.hat == null || g.deger == null) continue;
-      top.putIfAbsent(g.hat!, () => []).add(g);
+  /// Seçili ildeki hatların son 20 dakikalık doluluk özeti (hat no → özet).
+  static Future<Map<String, DolulukOzet>> doluluklar() async {
+    if (!hazir) return {};
+    final r = await http
+        .post(_adres('rpc/doluluk_ozet'), headers: await _baslik(), body: jsonEncode({'p_il': _il}))
+        .timeout(_sure);
+    if (r.statusCode != 200) throw SunucuHatasi('Sunucu hatası ${r.statusCode}');
+    final m = <String, DolulukOzet>{};
+    for (final e in jsonDecode(r.body) as List) {
+      final j = e as Map<String, dynamic>;
+      m[j['hat'] as String] = DolulukOzet(
+        (j['seviye'] as num).toDouble(),
+        (j['adet'] as num).toInt(),
+        (j['dogrulanan'] as num).toInt(),
+        DateTime.parse(j['son'] as String).toLocal(),
+      );
     }
-    return top.map((h, gs) => MapEntry(
-        h,
-        DolulukOzet(gs.map((g) => g.deger!).reduce((a, b) => a + b) / gs.length, gs.length,
-            gs.map((g) => g.zaman).reduce((a, b) => a.isAfter(b) ? a : b))));
+    return m;
+  }
+
+  // ───────────── Canlı konum paylaşımı ─────────────
+  static double _yuvarla(double v) => (v * 10000).roundToDouble() / 10000; // ~11 m
+
+  static Future<String> canliBaslat(String hat, double lat, double lng, double? hiz) async {
+    final r = await http
+        .post(
+          _adres('canli_konumlar', {'select': 'oturum'}),
+          headers: {...await _baslik(girisZorunlu: true), 'Prefer': 'return=representation'},
+          body: jsonEncode({'il': _il, 'hat': hat, 'lat': _yuvarla(lat), 'lng': _yuvarla(lng), 'hiz': hiz}),
+        )
+        .timeout(_sure);
+    if (r.statusCode != 201 && r.statusCode != 200) throw SunucuHatasi('Paylaşım başlatılamadı (${r.statusCode})');
+    return ((jsonDecode(r.body) as List).first as Map)['oturum'] as String;
+  }
+
+  static Future<void> canliGuncelle(String oturum, double lat, double lng, double? hiz) async {
+    final r = await http
+        .patch(
+          _adres('canli_konumlar', {'oturum': 'eq.$oturum'}),
+          headers: {...await _baslik(girisZorunlu: true), 'Prefer': 'return=minimal'},
+          body: jsonEncode({'lat': _yuvarla(lat), 'lng': _yuvarla(lng), 'hiz': hiz}),
+        )
+        .timeout(_sure);
+    if (r.statusCode >= 300) throw SunucuHatasi('Konum gönderilemedi (${r.statusCode})');
+  }
+
+  static Future<void> canliBitir(String oturum) async {
+    try {
+      await http
+          .delete(_adres('canli_konumlar', {'oturum': 'eq.$oturum'}), headers: await _baslik(girisZorunlu: true))
+          .timeout(_sure);
+    } catch (_) {
+      // Silinemezse bile sunucu 5 dakika sonra kendisi siler
+    }
+  }
+
+  /// Seçili ilde son 2 dakikada konumu güncellenen paylaşımlar (giriş gerektirir).
+  static Future<List<CanliOtobus>> canliListe() async {
+    if (!Hesap.girisli) return [];
+    final r = await http
+        .get(
+          _adres('canli_konumlar', {'select': 'oturum,hat,lat,lng,hiz,guncelleme', 'il': 'eq.$_il'}),
+          headers: await _baslik(girisZorunlu: true),
+        )
+        .timeout(_sure);
+    if (r.statusCode != 200) throw SunucuHatasi('Sunucu hatası ${r.statusCode}');
+    return (jsonDecode(r.body) as List).map((e) {
+      final j = e as Map<String, dynamic>;
+      return CanliOtobus(
+        j['oturum'] as String,
+        j['hat'] as String,
+        (j['lat'] as num).toDouble(),
+        (j['lng'] as num).toDouble(),
+        (j['hiz'] as num?)?.toDouble(),
+        DateTime.parse(j['guncelleme'] as String).toLocal(),
+      );
+    }).toList();
   }
 }

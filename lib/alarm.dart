@@ -197,9 +197,15 @@ class Alarm {
     }
     durum.value = yeni;
 
+    // Kalan mesafe bildirimi yalnızca Android'de, kalıcı ve sessiz bir satır olarak güncellenir.
+    // iPhone'da her güncelleme yeni bir bildirim gibi düştüğü için hiç gösterilmez;
+    // kalan mesafe uygulamanın içinde görünür, alarm zamanı gelince tek bir uyarı çalar.
+    final yazi = mesafeYaz(kalan);
+    if (defaultTargetPlatform != TargetPlatform.android || yazi == _sonYazi || yeni.caldi) return _bitir(yeni, kalan, d);
+    _sonYazi = yazi;
     bildirim.show(
       _yolId,
-      '${d.hedef.ad} · ${mesafeYaz(kalan)}',
+      '${d.hedef.ad} · $yazi',
       'Hat ${d.hat.id} · alarm ${mesafeYaz(d.esik)} kala çalacak',
       const NotificationDetails(
         android: AndroidNotificationDetails(_yolKanal, 'Yolculuk durumu',
@@ -210,7 +216,12 @@ class Alarm {
             showWhen: false),
       ),
     );
+    _bitir(yeni, kalan, d);
+  }
 
+  static String? _sonYazi;
+
+  static void _bitir(AlarmDurum yeni, double kalan, AlarmDurum d) {
     // Durağa vardıktan sonra pili korumak için takibi bitir.
     if (yeni.caldi && kalan < 40) {
       Future.delayed(const Duration(minutes: 2), () {

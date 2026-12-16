@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 
 import 'alarm.dart';
 import 'atus.dart';
+import 'izmir.dart';
 import 'veri.dart';
 
 class BeklemeDurum {
@@ -56,7 +57,7 @@ class Bekleme {
     final d = durum.value;
     if (d == null) return;
     try {
-      final liste = await Atus.durakListesi(Atus.durakNo(d.durak.kod));
+      final liste = await canliGelenler(d.durak.kod);
       final uygun = liste.where((g) => g.hat == d.hat && (d.yon.isEmpty || g.yon == d.yon));
       int? enYakin;
       for (final g in uygun) {
@@ -77,7 +78,7 @@ class Bekleme {
       durum.value = y;
     } catch (e) {
       if (durum.value != null) {
-        durum.value = d.yeni(dk: d.dk, hata: 'ATUS verisine ulaşılamadı, 30 sn sonra tekrar denenecek.');
+        durum.value = d.yeni(dk: d.dk, hata: '$canliKaynakAdi verisine ulaşılamadı, 30 sn sonra tekrar denenecek.');
       }
     }
   }
