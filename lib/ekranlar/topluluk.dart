@@ -2,11 +2,16 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../hesap.dart';
+import '../sehir.dart';
 import '../sunucu.dart';
 import '../veri.dart';
+import 'doluluk_bildir.dart';
+import 'giris.dart';
 import 'secici.dart';
 
-/// Topluluk: anlık durum paylaşımları, soru-cevap ve hat puanları (Supabase).
+/// Topluluk: anlık durum paylaşımları, soru-cevap ve hat puanları.
+/// Okumak serbest; yazmak için doğrulanmış hesap gerekir ve her paylaşım yapay zekâyla denetlenir.
 class ToplulukEkrani extends StatefulWidget {
   const ToplulukEkrani({super.key});
   @override
@@ -14,58 +19,31 @@ class ToplulukEkrani extends StatefulWidget {
 }
 
 class _ToplulukEkraniState extends State<ToplulukEkrani> {
-  int _bolum = 0; // 0 akış, 1 soru-cevap, 2 puanlar
-  String _ad = '';
-
-  @override
-  void initState() {
-    super.initState();
-    Sunucu.kimlik().then((k) { if (mounted) setState(() => _ad = k.$1); });
-  }
-
-  Future<void> _adDegistir() async {
-    final c = TextEditingController(text: _ad);
-    final yeni = await showDialog<String>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Takma adın'),
-        content: TextField(
-          controller: c,
-          maxLength: 24,
-          decoration: const InputDecoration(hintText: 'ör. SelçukluYolcusu'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Vazgeç')),
-          FilledButton(onPressed: () => Navigator.pop(context, c.text), child: const Text('Kaydet')),
-        ],
-      ),
-    );
-    if (yeni != null) {
-      await Sunucu.takmaAdKaydet(yeni);
-      setState(() => _ad = yeni.trim());
-    }
-  }
+  int _bolum = 0; // 0 anlık, 1 soru-cevap, 2 puanlar
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     if (!Sunucu.hazir) {
       return ListView(padding: const EdgeInsets.all(20), children: [
-        Text('Topluluk', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+        Text('Topluluk', style: t.headlineMedium),
         const SizedBox(height: 12),
-        const Text('Topluluk sunucusu henüz ayarlanmadı. README.md dosyasındaki "Topluluk sunucusu (Supabase)" '
-            'adımlarını yapıp lib/sunucu_ayar.dart dosyasına proje adresini ve anahtarını yaz.'),
+        const Text('Topluluk sunucusu henüz ayarlanmadı. README.md dosyasındaki adımları yapıp '
+            'lib/sunucu_ayar.dart dosyasına proje adresini ve anahtarını yaz.'),
       ]);
     }
     return Column(children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+        padding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
         child: Row(children: [
-          Expanded(child: Text('Topluluk', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800))),
-          TextButton.icon(
-            onPressed: _adDegistir,
-            icon: const Icon(Icons.person_outline),
-            label: Text(_ad.isEmpty ? 'Takma ad seç' : _ad),
+          Expanded(child: Text('Topluluk', style: t.headlineMedium)),
+          ValueListenableBuilder<Kullanici?>(
+            valueListenable: Hesap.durum,
+            builder: (context, k, _) => TextButton.icon(
+              onPressed: () => girisGerekli(context),
+              icon: Icon(k?.takmaAd != null ? Icons.verified_user : Icons.person_outline, size: 20),
+              label: Text(k?.takmaAd ?? 'Giriş yap'),
+            ),
           ),
         ]),
       ),
@@ -100,14 +78,13 @@ class _Kart extends StatelessWidget {
     return Card(
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                  if (g.hat != null) _HatEtiket(g.hat!),
+                  if (g.hat != null) HatEtiketi(g.hat!),
                   Text(g.takmaAd, style: const TextStyle(fontWeight: FontWeight.w700)),
                   Text(once(g.zaman), style: const TextStyle(fontSize: 12)),
                 ]),
@@ -121,10 +98,17 @@ class _Kart extends StatelessWidget {
             PopupMenuButton<String>(
               icon: const Icon(Icons.more_vert, size: 20),
               onSelected: (_) async {
-                await Sunucu.sikayet(g.id);
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Teşekkürler, bildirildi. 3 şikâyet alan gönderi gizlenir.')));
+                if (!await girisGerekli(context)) return;
+                try {
+                  await Sunucu.sikayet(g.id);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                        content: Text('Teşekkürler, bildirildi. 3 farklı kişinin şikâyet ettiği paylaşım gizlenir.')));
+                  }
+                } catch (_) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bildirilemedi.')));
+                  }
                 }
               },
               itemBuilder: (_) => const [PopupMenuItem(value: 's', child: Text('Uygunsuz olarak bildir'))],
@@ -136,9 +120,9 @@ class _Kart extends StatelessWidget {
   }
 }
 
-class _HatEtiket extends StatelessWidget {
+class HatEtiketi extends StatelessWidget {
   final String hat;
-  const _HatEtiket(this.hat);
+  const HatEtiketi(this.hat, {super.key});
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
@@ -147,12 +131,12 @@ class _HatEtiket extends StatelessWidget {
       );
 }
 
-/// Ortak: yazma kutusu (isteğe bağlı hat seçimiyle).
+/// Ortak: yazma kutusu (isteğe bağlı hat seçimiyle). Göndermeden önce giriş ister.
 class _Yazici extends StatefulWidget {
   final String ipucu;
   final String dugme;
   final bool hatSecilsin;
-  final Future<void> Function(String metin, Hat? hat) gonder;
+  final Future<void> Function(String metin, String? hat) gonder;
   const _Yazici({required this.ipucu, required this.dugme, required this.gonder, this.hatSecilsin = true});
   @override
   State<_Yazici> createState() => _YaziciState();
@@ -160,20 +144,32 @@ class _Yazici extends StatefulWidget {
 
 class _YaziciState extends State<_Yazici> {
   final _c = TextEditingController();
-  Hat? _hat;
+  String? _hat;
   bool _bekle = false;
   String? _hata;
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
 
   Future<void> _gonder() async {
     final h = Sunucu.metinKontrol(_c.text);
     if (h != null) { setState(() => _hata = h); return; }
+    if (!await girisGerekli(context)) return;
     setState(() { _bekle = true; _hata = null; });
     try {
       await widget.gonder(_c.text, _hat);
       _c.clear();
-      if (mounted) FocusScope.of(context).unfocus();
+      if (mounted) {
+        FocusScope.of(context).unfocus();
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Paylaşıldı.')));
+      }
     } on ArgumentError catch (e) {
       setState(() => _hata = '${e.message}');
+    } on SunucuHatasi catch (e) {
+      setState(() => _hata = e.mesaj);
     } catch (e) {
       setState(() => _hata = 'Gönderilemedi, internetini kontrol et.');
     } finally {
@@ -192,29 +188,36 @@ class _YaziciState extends State<_Yazici> {
             maxLength: 280,
             minLines: 1,
             maxLines: 4,
-            decoration: InputDecoration(hintText: widget.ipucu, border: const OutlineInputBorder()),
+            decoration: InputDecoration(hintText: widget.ipucu),
           ),
           Row(children: [
             if (widget.hatSecilsin)
               TextButton.icon(
                 onPressed: () async {
-                  final s = await hatSec(context);
+                  final s = await hatNoSec(context);
                   if (s != null) setState(() => _hat = s);
                 },
                 icon: const Icon(Icons.directions_bus, size: 18),
-                label: Text(_hat == null ? 'Hat ekle' : _hat!.id),
+                label: Text(_hat == null ? 'Hat ekle' : 'Hat $_hat'),
               ),
             const Spacer(),
-            FilledButton(onPressed: _bekle ? null : _gonder, child: Text(_bekle ? '…' : widget.dugme)),
+            FilledButton(
+              onPressed: _bekle ? null : _gonder,
+              child: _bekle
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : Text(widget.dugme),
+            ),
           ]),
-          if (_hata != null) Text(_hata!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          if (_hata != null)
+            Text(_hata!, style: TextStyle(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w600)),
+          const Text('Paylaşımlar yayınlanmadan önce otomatik denetlenir.', style: TextStyle(fontSize: 11)),
         ]),
       ),
     );
   }
 }
 
-/// Liste yükleme kalıbı: çek, yenile, 60 sn'de bir tazele.
+/// Liste yükleme kalıbı: çek, yenile, 60 sn'de bir ve il değişince tazele.
 mixin _Yukleyici<T extends StatefulWidget> on State<T> {
   List<Gonderi>? veri;
   String? hata;
@@ -230,21 +233,28 @@ mixin _Yukleyici<T extends StatefulWidget> on State<T> {
     }
   }
 
+  void _ilDegisti() {
+    if (mounted) setState(() => veri = null);
+    yenile();
+  }
+
   @override
   void initState() {
     super.initState();
     yenile();
+    Sehirler.secili.addListener(_ilDegisti);
     _t = Timer.periodic(const Duration(seconds: 60), (_) => yenile());
   }
 
   @override
   void dispose() {
+    Sehirler.secili.removeListener(_ilDegisti);
     _t?.cancel();
     super.dispose();
   }
 }
 
-// ───────────── Anlık durum + doluluk bildirimi ─────────────
+// ───────────── Anlık durum + doluluk bildirimi (son 20 dakika) ─────────────
 class _Akis extends StatefulWidget {
   const _Akis();
   @override
@@ -252,89 +262,68 @@ class _Akis extends StatefulWidget {
 }
 
 class _AkisState extends State<_Akis> with _Yukleyici<_Akis> {
-  Hat? _filtre;
+  String? _filtre;
 
   @override
-  Future<List<Gonderi>> cek() => Sunucu.liste(
-      turler: ['durum', 'doluluk'], hat: _filtre?.id, son: const Duration(hours: 24));
-
-  Future<void> _dolulukBildir() async {
-    final hat = await hatSec(context);
-    if (hat == null || !mounted) return;
-    final deger = await showModalBottomSheet<int>(
-      context: context,
-      builder: (_) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Text('${hat.id} şu an ne kadar dolu?', style: Theme.of(context).textTheme.titleLarge),
-          ),
-          for (var i = 1; i <= 4; i++)
-            ListTile(
-              leading: Icon(Icons.people, color: [Colors.grey, Colors.green, Colors.orange, Colors.red][i - 1]),
-              title: Text(dolulukAdlari[i]),
-              onTap: () => Navigator.pop(context, i),
-            ),
-        ]),
-      ),
-    );
-    if (deger == null) return;
-    try {
-      await Sunucu.gonder(tur: 'doluluk', hat: hat.id, deger: deger, metin: '');
-      yenile();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Teşekkürler! ${hat.id}: ${dolulukAdlari[deger]} olarak bildirildi.')));
-      }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gönderilemedi, internetini kontrol et.')));
-      }
-    }
-  }
+  Future<List<Gonderi>> cek() =>
+      Sunucu.liste(turler: ['durum', 'doluluk'], hat: _filtre, son: const Duration(minutes: 20));
 
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
       onRefresh: yenile,
       child: ListView(padding: const EdgeInsets.all(16), children: [
-        FilledButton.tonalIcon(
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-          onPressed: _dolulukBildir,
+        FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+          onPressed: () async {
+            if (await dolulukBildir(context) != null) yenile();
+          },
           icon: const Icon(Icons.groups),
-          label: const Text('Bindiğin otobüsün doluluğunu bildir'),
+          label: const Text('Otobüsteyim: doluluğu bildir'),
         ),
         const SizedBox(height: 8),
         _Yazici(
           ipucu: 'Ne oluyor? ör. "110 bugün çok dolu", "Zafer\'de trafik var"',
           dugme: 'Paylaş',
-          gonder: (m, h) async { await Sunucu.gonder(tur: 'durum', metin: m, hat: h?.id); await yenile(); },
+          gonder: (m, h) async {
+            await Sunucu.gonder(tur: 'durum', metin: m, hat: h);
+            await yenile();
+          },
         ),
         Row(children: [
-          const Text('Son 24 saat'),
+          const Text('Son 20 dakika', style: TextStyle(fontWeight: FontWeight.w700)),
           const Spacer(),
           TextButton.icon(
             onPressed: () async {
-              final s = await hatSec(context);
-              setState(() => _filtre = s);
+              final s = await hatNoSec(context, baslik: 'Hangi hat?');
+              setState(() { _filtre = s; veri = null; });
               yenile();
             },
             icon: const Icon(Icons.filter_list, size: 18),
-            label: Text(_filtre == null ? 'Tüm hatlar' : _filtre!.id),
+            label: Text(_filtre == null ? 'Tüm hatlar' : 'Hat $_filtre'),
           ),
           if (_filtre != null)
-            IconButton(onPressed: () { setState(() => _filtre = null); yenile(); }, icon: const Icon(Icons.close, size: 18)),
+            IconButton(
+              onPressed: () { setState(() { _filtre = null; veri = null; }); yenile(); },
+              icon: const Icon(Icons.close, size: 18),
+            ),
         ]),
         if (hata != null) Text(hata!),
-        if (veri == null && hata == null) const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())),
-        if (veri != null && veri!.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('Henüz paylaşım yok. İlk sen yaz!')),
+        if (veri == null && hata == null)
+          const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())),
+        if (veri != null && veri!.isEmpty)
+          const Padding(padding: EdgeInsets.all(16), child: Text('Son 20 dakikada paylaşım yok. İlk sen yaz!')),
         for (final g in veri ?? const <Gonderi>[])
           g.tur == 'doluluk'
-              ? ListTile(
-                  dense: true,
-                  leading: g.hat == null ? null : _HatEtiket(g.hat!),
-                  title: Text('${g.takmaAd}: ${dolulukAdlari[(g.deger ?? 1).clamp(1, 4)]}'),
-                  trailing: Text(once(g.zaman), style: const TextStyle(fontSize: 12)),
+              ? Card(
+                  child: ListTile(
+                    dense: true,
+                    leading: g.hat == null ? null : HatEtiketi(g.hat!),
+                    title: Text(dolulukAdlari[(g.deger ?? 1).clamp(1, 4)],
+                        style: TextStyle(fontWeight: FontWeight.w800, color: dolulukRenkleri[(g.deger ?? 1).clamp(1, 4)])),
+                    subtitle: Text('${g.takmaAd} · ${g.dogrulandi ? 'konumla doğrulandı ✓' : 'doğrulanamadı'}'),
+                    trailing: Text(once(g.zaman), style: const TextStyle(fontSize: 12)),
+                  ),
                 )
               : _Kart(g),
       ]),
@@ -358,9 +347,9 @@ class _SoruCevapState extends State<_SoruCevap> with _Yukleyici<_SoruCevap> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-        child: SizedBox(height: MediaQuery.of(context).size.height * .85, child: _Cevaplar(soru)),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: SizedBox(height: MediaQuery.of(ctx).size.height * .85, child: _Cevaplar(soru)),
       ),
     );
   }
@@ -373,16 +362,22 @@ class _SoruCevapState extends State<_SoruCevap> with _Yukleyici<_SoruCevap> {
         _Yazici(
           ipucu: 'Sorunu yaz: ör. "Otogara nasıl gidilir?"',
           dugme: 'Sor',
-          gonder: (m, h) async { await Sunucu.gonder(tur: 'soru', metin: m, hat: h?.id); await yenile(); },
+          gonder: (m, h) async {
+            await Sunucu.gonder(tur: 'soru', metin: m, hat: h);
+            await yenile();
+          },
         ),
         if (hata != null) Text(hata!),
-        if (veri == null && hata == null) const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())),
+        if (veri == null && hata == null)
+          const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())),
         if (veri != null && veri!.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('Henüz soru yok.')),
         for (final g in veri ?? const <Gonderi>[])
-          _Kart(g, onTap: () => _ac(g), alt: const Padding(
-            padding: EdgeInsets.only(top: 6),
-            child: Text('Cevapları gör / cevap yaz →', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-          )),
+          _Kart(g,
+              onTap: () => _ac(g),
+              alt: const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text('Cevapları gör / cevap yaz →', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              )),
       ]),
     );
   }
@@ -410,11 +405,10 @@ class _CevaplarState extends State<_Cevaplar> with _Yukleyici<_Cevaplar> {
       if (veri != null && veri!.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('Henüz cevap yok.')),
       for (final g in veri ?? const <Gonderi>[]) _Kart(g),
       _Yazici(
-        ipucu: 'Cevabını yaz: ör. "Zafer\'den 74-A\'ya bin"',
+        ipucu: 'Cevabını yaz: ör. "Zafer\'den 74\'e bin"',
         dugme: 'Cevapla',
-        hatSecilsin: true,
         gonder: (m, h) async {
-          await Sunucu.gonder(tur: 'cevap', metin: m, hat: h?.id, ustId: widget.soru.id);
+          await Sunucu.gonder(tur: 'cevap', metin: m, hat: h, ustId: widget.soru.id);
           await yenile();
         },
       ),
@@ -430,12 +424,12 @@ class _Puanlar extends StatefulWidget {
 }
 
 class _PuanlarState extends State<_Puanlar> with _Yukleyici<_Puanlar> {
-  Hat? _hat;
+  String? _hat;
   int _puan = 0;
 
   @override
   Future<List<Gonderi>> cek() async =>
-      _hat == null ? <Gonderi>[] : Sunucu.liste(turler: ['puan'], hat: _hat!.id, limit: 100);
+      _hat == null ? <Gonderi>[] : Sunucu.liste(turler: ['puan'], hat: _hat!, limit: 100);
 
   @override
   Widget build(BuildContext context) {
@@ -448,11 +442,15 @@ class _PuanlarState extends State<_Puanlar> with _Yukleyici<_Puanlar> {
         Card(
           child: ListTile(
             leading: const Icon(Icons.directions_bus),
-            title: Text(_hat == null ? 'Hat seç' : '${_hat!.id} · ${_hat!.ad}'),
+            title: Text(_hat == null ? 'Hat seç' : 'Hat $_hat'),
+            subtitle: _hat != null && Sehirler.secili.value.veriVar ? Text(Veri.hatAdi(_hat!)) : null,
             trailing: const Icon(Icons.search),
             onTap: () async {
-              final s = await hatSec(context);
-              if (s != null) { setState(() { _hat = s; veri = null; }); yenile(); }
+              final s = await hatNoSec(context, baslik: 'Hangi hatı puanlayacaksın?');
+              if (s != null) {
+                setState(() { _hat = s; veri = null; });
+                yenile();
+              }
             },
           ),
         ),
@@ -471,7 +469,7 @@ class _PuanlarState extends State<_Puanlar> with _Yukleyici<_Puanlar> {
             hatSecilsin: false,
             gonder: (m, _) async {
               if (_puan == 0) throw ArgumentError('Önce yıldızlarla puan ver.');
-              await Sunucu.gonder(tur: 'puan', metin: m, hat: _hat!.id, deger: _puan);
+              await Sunucu.gonder(tur: 'puan', metin: m, hat: _hat!, deger: _puan);
               setState(() => _puan = 0);
               await yenile();
             },

@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../alarm.dart';
 import '../atus.dart';
 import '../bekleme.dart';
+import '../izmir.dart';
 import '../sunucu.dart';
 import '../veri.dart';
 import 'secici.dart';
@@ -55,7 +56,7 @@ class _BekleEkraniState extends State<BekleEkrani> {
     if (d == null) return;
     setState(() { _yukleniyor = true; _mesaj = null; });
     try {
-      final l = await Atus.durakListesi(Atus.durakNo(d.kod));
+      final l = await canliGelenler(d.kod);
       if (Sunucu.hazir) {
         try { _yolcu = await Sunucu.doluluklar(); } catch (_) {}
       }
@@ -65,7 +66,7 @@ class _BekleEkraniState extends State<BekleEkrani> {
         if (l.isEmpty) _mesaj = 'Şu an bu duraktan geçecek otobüs görünmüyor.';
       });
     } catch (e) {
-      if (mounted) setState(() => _mesaj = 'ATUS verisine ulaşılamadı. İnternet bağlantını kontrol et.\n($e)');
+      if (mounted) setState(() => _mesaj = '$canliKaynakAdi verisine ulaşılamadı. İnternet bağlantını kontrol et.\n($e)');
     } finally {
       if (mounted) setState(() => _yukleniyor = false);
     }
@@ -98,7 +99,7 @@ class _BekleEkraniState extends State<BekleEkrani> {
   String _dolulukYazi(String hat) {
     final simdi = DateTime.now();
     final sv = seviye(hat.split('-').first, gunTipi(simdi), simdi.hour);
-    final y = _yolcu[hat];
+    final y = _yolcu[hat.split('-').first];
     return [
       if (sv != null) 'Tahmini: ${sv.ad}',
       if (y != null) 'Yolcular: ${y.ad} (${y.adet} bildirim, ${once(y.son)})',
@@ -200,9 +201,11 @@ class _BekleEkraniState extends State<BekleEkrani> {
           ),
         ],
         const SizedBox(height: 16),
-        const Text(
-          'Kalan süreler ATUS\'un "Otobüsüm Nerede?" verisinden alınır (okul projesi denemesi).',
-          style: TextStyle(fontSize: 12),
+        Text(
+          Veri.plaka == 35
+              ? 'Kalan durak sayısı İzmir Büyükşehir Belediyesi açık verisinden (ESHOT) alınır; dakika bundan tahmin edilir.'
+              : 'Kalan süreler ATUS\'un "Otobüsüm Nerede?" verisinden alınır (okul projesi denemesi).',
+          style: const TextStyle(fontSize: 12),
         ),
       ]),
     );

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../sehir.dart';
 import '../veri.dart';
 
 /// Aramalı hat seçici. Hat no, hat adı ya da duraktan geçen hatları bulur.
@@ -99,8 +100,10 @@ class _AramaListesiState<T> extends State<_AramaListesi<T>> {
 
 /// Hangi durak kodundan hangi hatlar geçiyor (bir kez hesaplanır).
 Map<String, List<String>>? _durakHatlari;
+int _durakHatlariSurum = -1;
 Map<String, List<String>> durakHatlari() {
-  if (_durakHatlari != null) return _durakHatlari!;
+  if (_durakHatlari != null && _durakHatlariSurum == Veri.surum) return _durakHatlari!;
+  _durakHatlariSurum = Veri.surum;
   final m = <String, Set<String>>{};
   for (final h in Veri.hatlar) {
     for (final d in h.duraklar) {
@@ -129,4 +132,39 @@ Future<Durak?> tumDuraklardanSec(BuildContext context) {
       },
     ),
   );
+}
+
+
+/// Hat numarası seçer. Konya ve İzmir'de listeden (ana hat no döner, ör. "110"),
+/// verisi olmayan illerde elle yazılır.
+Future<String?> hatNoSec(BuildContext context, {String baslik = 'Hangi hattasın?'}) async {
+  if (Sehirler.secili.value.veriVar) {
+    final h = await hatSec(context);
+    return h?.ana;
+  }
+  final c = TextEditingController();
+  final sonuc = await showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(baslik),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${Sehirler.secili.value.ad} için hat listesi henüz yok. Otobüsün üzerinde yazan hat numarasını yaz.',
+            style: const TextStyle(fontSize: 13)),
+        const SizedBox(height: 12),
+        TextField(
+          controller: c,
+          autofocus: true,
+          maxLength: 8,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(hintText: 'ör. 10, 35A, M1'),
+        ),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim().toUpperCase()), child: const Text('Tamam')),
+      ],
+    ),
+  );
+  if (sonuc == null || !RegExp(r'^[0-9A-ZÇĞİÖŞÜ-]{1,8}$').hasMatch(sonuc)) return null;
+  return sonuc;
 }
