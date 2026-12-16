@@ -70,3 +70,24 @@ Konya Büyükşehir Belediyesi'nden izin ya da resmî veri erişimi alınmalıd�
 5. Uygulamayı yeniden derle.
 
 Gizlilik: Gönderilerde ad-soyad, telefon, konum tutulmaz; yalnızca takma ad ve rastgele bir kurulum kimliği. Uygulama bağlantı ve telefon numarası paylaşımını engeller; 3 şikâyet alan gönderi gizlenir. Herkese açık yayında ayrıca KVKK aydınlatma metni ve gönderileri denetleyen biri gerekir.
+
+## Sürüm 1.2 — hesaplar, doğrulama, canlı harita, 81 il
+
+### Supabase kurulumu (bir kez)
+1. **SQL Editor → New query**: `kurulum/supabase_v2.sql` dosyasının tamamını yapıştır → **Run**.
+2. **Authentication → Sign In / Providers → Email**: "Confirm email" açık olsun.
+3. **Authentication → Emails → Confirm signup** ve **Reset password** şablonlarına `{{ .Token }}` ekle
+   (uygulama e-postadaki kodu ister).
+4. **Edge Functions → Deploy a new function → Via Editor**: adı `inecekvar`, içeriği
+   `supabase/functions/inecekvar/index.ts` → **Deploy**. Ayarlarında **Verify JWT** kapalı olsun
+   (işlev oturumu kendisi doğrular).
+5. İsteğe bağlı: **Edge Functions → Secrets** → `ANTHROPIC_API_KEY` (yapay zekâ denetimi). Yoksa yalnızca
+   kural denetimi çalışır.
+
+### Güvenlik özeti
+- Yazma işlemlerinin hepsi sunucu işlevinden geçer: giriş + e-posta doğrulaması + hız sınırı + kural ve yapay zekâ denetimi.
+- Doluluk bildiriminde konum yalnızca "güzergâha 300 m yakın mı" kontrolü için kullanılır, kaydedilmez.
+- Canlı paylaşım: kimlik gösterilmez, ~11 m'ye yuvarlanır, 2 dk sonra görünmez, 5 dk sonra silinir, en fazla 90 dk.
+- RLS + sütun izinleri: kimin yazdığını gösteren alanlar dışarıya kapalı. Gizli anahtarlar uygulamada değil, sunucuda.
+- Oturum anahtarları telefonun güvenli kasasında. Hesap silinince bütün veriler silinir.
+- `lib/ekranlar/kvkk.dart` içindeki veri sorumlusu adı ve e-postasını yayınlamadan önce kendi bilgilerinle değiştir.
