@@ -22,7 +22,7 @@ class Uygulama extends StatelessWidget {
   Widget build(BuildContext context) {
     const kirmizi = Color(0xFFE4002B);
     return MaterialApp(
-      title: 'Durak Alarmı',
+      title: 'İnecekVar',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: kirmizi, useMaterial3: true),
       darkTheme: ThemeData(colorSchemeSeed: kirmizi, brightness: Brightness.dark, useMaterial3: true),
