@@ -1,0 +1,25 @@
+# Codemagic: iPhone için imzasız .ipa üretir (Sideloadly ile kurmak için).
+workflows:
+  ios-imzasiz:
+    name: iOS imzasız derleme
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: iOS klasörünü oluştur ve izinleri ekle
+        script: |
+          flutter create --org com.ornek --project-name durak_alarmi --platforms ios .
+          dart run kurulum/kur.dart
+          flutter pub get
+      - name: Derle (imzasız)
+        script: flutter build ios --release --no-codesign
+      - name: .ipa paketle
+        script: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr DurakAlarmi.ipa Payload
+    artifacts:
+      - DurakAlarmi.ipa
