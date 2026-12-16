@@ -8,6 +8,7 @@ void main() {
   _gradle();
   _ios();
   _appDelegate();
+  _ad();
   print('\nTamam. Şimdi: flutter pub get  →  flutter run');
 }
 
@@ -17,6 +18,7 @@ void _android() {
   var s = f.readAsStringSync();
   if (s.contains('FOREGROUND_SERVICE_LOCATION')) return print('= AndroidManifest zaten ayarlı');
   const izinler = '''
+    <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
@@ -71,6 +73,7 @@ void _ios() {
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>
+		<string>audio</string>
 	</array>
 ''';
   final i = s.lastIndexOf('</dict>');
@@ -85,10 +88,37 @@ void _appDelegate() {
   if (!f.existsSync()) return;
   var s = f.readAsStringSync();
   if (s.contains('UNUserNotificationCenter')) return print('= AppDelegate zaten ayarlı');
-  const satir = 'GeneratedPluginRegistrant.register(with: self)';
-  if (!s.contains(satir)) return print('- AppDelegate farklı biçimde, atlandı (zorunlu değil)');
-  s = s.replaceFirst(satir, '$satir\n    UNUserNotificationCenter.current().delegate = self as UNUserNotificationCenterDelegate');
+  // Flutter'ın eski ve yeni şablonlarında ortak olan satırdan hemen önce ekle
+  const ret = 'return super.application(';
+  if (!s.contains(ret)) return print('- AppDelegate farklı biçimde, atlandı');
+  s = s.replaceFirst(ret, 'UNUserNotificationCenter.current().delegate = self as? UNUserNotificationCenterDelegate\n    $ret');
   if (!s.contains('import UserNotifications')) s = 'import UserNotifications\n$s';
   f.writeAsStringSync(s);
   print('+ AppDelegate.swift: bildirim ayarı eklendi');
+}
+
+// Telefonda görünen uygulama adı
+const uygulamaAdi = 'İnecekVar';
+void _ad() {
+  final plist = File('ios/Runner/Info.plist');
+  if (plist.existsSync()) {
+    var s = plist.readAsStringSync();
+    for (final key in ['CFBundleDisplayName', 'CFBundleName']) {
+      final r = RegExp('(<key>$key</key>\\s*<string>)[^<]*(</string>)');
+      if (r.hasMatch(s)) {
+        s = s.replaceFirstMapped(r, (m) => '${m[1]}$uygulamaAdi${m[2]}');
+      } else {
+        final i = s.lastIndexOf('</dict>');
+        s = '${s.substring(0, i)}\t<key>$key</key>\n\t<string>$uygulamaAdi</string>\n${s.substring(i)}';
+      }
+    }
+    plist.writeAsStringSync(s);
+    print('+ Info.plist: uygulama adı $uygulamaAdi');
+  }
+  final man = File('android/app/src/main/AndroidManifest.xml');
+  if (man.existsSync()) {
+    final s = man.readAsStringSync().replaceFirst(RegExp(r'android:label="[^"]*"'), 'android:label="$uygulamaAdi"');
+    man.writeAsStringSync(s);
+    print('+ AndroidManifest.xml: uygulama adı $uygulamaAdi');
+  }
 }
