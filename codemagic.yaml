@@ -16,8 +16,25 @@ workflows:
           flutter pub get
           dart run flutter_launcher_icons
           dart run flutter_native_splash:create
+      - name: Eklenti paketlerinde imzayı kapat
+        script: |
+          # Podfile'ı ve Xcode ayarlarını üret
+          flutter build ios --config-only --release --no-codesign
+          # Eklentilerin ek paketleri (ör. gizlilik paketleri) imza istemesin
+          perl -0pi -e "s/flutter_additional_ios_build_settings\(target\)\n/flutter_additional_ios_build_settings(target)\n    target.build_configurations.each do |config|\n      config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'\n      config.build_settings['CODE_SIGNING_REQUIRED'] = 'NO'\n      config.build_settings['CODE_SIGN_IDENTITY'] = ''\n    end\n/" ios/Podfile
+          grep -n "CODE_SIGNING_ALLOWED" ios/Podfile || echo "UYARI: Podfile değiştirilemedi"
+          cd ios && pod install && cd ..
       - name: Derle (imzasız)
-        script: flutter build ios --release --no-codesign
+        script: |
+          set -o pipefail
+          if ! flutter build ios --release --no-codesign -v > derleme.log 2>&1; then
+            echo "================ HATA SATIRLARI ================"
+            grep -E "error:|Error:|Error \(Xcode\)|requires a development team|Signing for|BUILD FAILED|\.dart:[0-9]+:[0-9]+" derleme.log \
+              | grep -v "^\s*$" | sort -u | tail -40
+            echo "================================================"
+            exit 1
+          fi
+          tail -5 derleme.log
       - name: .ipa paketle
         script: |
           mkdir -p Payload
@@ -25,3 +42,4 @@ workflows:
           zip -qr InecekVar.ipa Payload
     artifacts:
       - InecekVar.ipa
+      - derleme.log
