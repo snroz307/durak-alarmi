@@ -15,6 +15,7 @@ workflows:
           dart run kurulum/kur.dart
           flutter pub get
           dart run flutter_launcher_icons
+          dart run flutter_native_splash:create
       - name: Derle (imzasız)
         script: flutter build ios --release --no-codesign
       - name: .ipa paketle
