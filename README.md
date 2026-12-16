@@ -1,10 +1,11 @@
-# Durak Alarmı — Konya akıllı yolcu bilgilendirme uygulaması
+# İnecekVar — akıllı yolcu bilgilendirme uygulaması
 
 Flutter ile yazılmış mobil uygulama. Dört bölümü var:
 
 - **Alarm:** Hattı ve ineceğin durağı seç. Telefon kilitliyken bile durağa yaklaşınca alarm çalar.
+- **Bekle:** Duraktayken beklediğin otobüsü seç; ATUS'taki kalan süre seçtiğin dakikaya inince alarm çalar.
 - **Yoğunluk:** 2025 Konyakart binişlerinden hesaplanan saatlik tahmini yoğunluk.
-- **Yorumlar:** Hatlara puan ve yorum.
+- **Topluluk:** Anlık paylaşımlar ("110 bugün çok dolu"), soru-cevap ("Otogara nasıl gidilir?"), hat puanları ve yolcuların doluluk bildirimleri. Ortak sunucu: Supabase.
 - **Arıza:** Fotoğraflı arıza bildirimi ve takip kodu.
 
 Veriler `assets/` klasöründe, uygulamanın içinde: 181 hat ve 4.488 durak (ATUS, 13.12.2026) ile 2025 Konyakart binişleri (Konya Büyükşehir Belediyesi Açık Veri Portalı). İnternet olmadan da alarm kurulabilir.
@@ -48,3 +49,24 @@ APK almak için: `flutter build apk --release`. Dosya `build/app/outputs/flutter
 - Yolcuların "dolu/boş" bildirmesiyle **topluluk kaynaklı doluluk** göstergesi.
 - Belediyeden izin alınırsa ATUS'un canlı araç konumuyla "otobüs durağa 1 durak kala" alarmı.
 - Harita için `flutter_map` paketi.
+
+## ATUS canlı verisi hakkında
+
+"Bekle" bölümü, ATUS sitesinin "Otobüsüm Nerede?" sayfasının kullandığı isteği (`otobusum-nerede-liste-getir`) okur.
+Bu, belgelenmiş resmî bir API değildir; okul projesi ve kişisel deneme içindir. Uygulama herkese açılacaksa
+Konya Büyükşehir Belediyesi'nden izin ya da resmî veri erişimi alınmalıdır. Site değişirse bu bölüm çalışmayı bırakabilir.
+
+## Topluluk sunucusu (Supabase) — bir kerelik kurulum
+
+1. https://supabase.com adresinde ücretsiz hesap aç → **New project**. Ad: `durak-alarmi`, bölge: **Frankfurt (eu-central-1)**, bir veritabanı şifresi belirle (bir yere not et).
+2. Proje açılınca sol menüden **SQL Editor → New query**. `kurulum/supabase.sql` dosyasının tamamını yapıştır ve **Run**'a bas. "Success" görmelisin.
+3. **Project Settings → API** (ya da **Data API**) sayfasından iki bilgiyi kopyala: **Project URL** ve **anon public** anahtarı.
+4. `lib/sunucu_ayar.dart` dosyasında iki tırnağın arasına yapıştır:
+   ```dart
+   const supabaseUrl = 'https://xxxx.supabase.co';
+   const supabaseAnonKey = 'eyJ...';
+   ```
+   **service_role** anahtarını asla uygulamaya koyma.
+5. Uygulamayı yeniden derle.
+
+Gizlilik: Gönderilerde ad-soyad, telefon, konum tutulmaz; yalnızca takma ad ve rastgele bir kurulum kimliği. Uygulama bağlantı ve telefon numarası paylaşımını engeller; 3 şikâyet alan gönderi gizlenir. Herkese açık yayında ayrıca KVKK aydınlatma metni ve gönderileri denetleyen biri gerekir.
