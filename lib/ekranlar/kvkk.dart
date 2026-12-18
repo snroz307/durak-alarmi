@@ -18,7 +18,8 @@ const _bolumler = <_Bolum>[
       '6698 sayılı Kişisel Verilerin Korunması Kanunu ("KVKK") kapsamında kişisel verileriniz veri sorumlusu sıfatıyla '
       '$veriSorumlusu tarafından aşağıda açıklanan şekilde işlenir. İletişim: $iletisimEposta'),
   _Bolum('2. Hangi verileri işliyoruz?',
-      '• Hesap: e-posta adresiniz, şifrenizin geri döndürülemez özeti (şifrenin kendisi saklanmaz) ve seçtiğiniz takma ad.\n'
+      '• Hesap: e-posta adresiniz, şifrenizin geri döndürülemez özeti (şifrenin kendisi saklanmaz), adınız ve soyadınız. '
+      'Paylaşımlarda yalnızca adınız ve soyadınızın baş harfi (ör. "Ayşe Y.") görünür; tam soyadınız kimseye gösterilmez.\n'
       '• Paylaşımlar: anlık durum, soru, cevap, hat puanı ve doluluk bildirimleriniz.\n'
       '• Konum — doluluk doğrulaması: "Otobüsteyim" dediğinizde o anki konumunuz yalnızca hattın güzergâhına yakın olup '
       'olmadığınızı kontrol etmek için sunucuya gönderilir. Konumunuz kaydedilmez; yalnızca "doğrulandı / doğrulanmadı" bilgisi saklanır.\n'
@@ -34,7 +35,7 @@ const _bolumler = <_Bolum>[
   _Bolum('4. Kimlere aktarılıyor?',
       'Verileriniz satılmaz, reklam için kullanılmaz. Hizmetin çalışması için şu hizmet sağlayıcılar kullanılır:\n'
       '• Supabase: veritabanı ve hesap altyapısı. Sunucular Türkiye dışında olabilir.\n'
-      '• Anthropic (Claude): paylaşımlarınızın ve takma adınızın uygunluğunu denetleyen yapay zekâ. Yalnızca metnin kendisi '
+      '• Anthropic (Claude): paylaşımlarınızın ve adınızın uygunluğunu denetleyen yapay zekâ. Yalnızca denetlenecek metin '
       'gönderilir; e-posta, kimlik veya konum bilgisi gönderilmez. Sunucular ABD\'dedir.\n'
       '• OpenStreetMap: harita görüntüleri. Harita açıldığında cihazınızın IP adresi harita sunucusuna ulaşır.\n'
       '• Konya\'da ATUS, İzmir\'de İzmir Büyükşehir Belediyesi açık veri servisi: otobüs beklerken yalnızca durak numarası '

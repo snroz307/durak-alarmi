@@ -2,40 +2,28 @@ import 'package:flutter/material.dart';
 
 import '../sehir.dart';
 import '../veri.dart';
+import 'hat_haritasi.dart';
 
-/// Aramalı hat seçici. Hat no, hat adı ya da duraktan geçen hatları bulur.
+/// Haritalı hat seçici: konumun, yakınındaki duraklar ve hattın güzergâhı.
+/// Hat no, hat adı ya da duraktan geçen hatları bulur.
 Future<Hat?> hatSec(BuildContext context) {
   return showModalBottomSheet<Hat>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (_) => _AramaListesi<Hat>(
-      ipucu: 'Hat no, hat adı veya durak: 114, Sille, Konevi…',
-      ogeler: Veri.hatlar,
-      eslesir: (h, q) =>
-          kucuk(h.id).startsWith(q) ||
-          kucuk(h.ad).contains(q) ||
-          h.duraklar.any((d) => kucuk(d.ad).contains(q)),
-      baslik: (h) => '${h.id} · ${h.ad}',
-      altBaslik: (h) => '${h.ozet} · ${h.duraklar.length} durak',
-    ),
+    enableDrag: false, // harita kaydırılırken pencere kapanmasın
+    builder: (_) => const HatSecPenceresi(),
   );
 }
 
-/// Aramalı durak seçici (seçilen hattın durakları, ATUS sırasıyla).
+/// Haritalı durak seçici (seçilen hattın durakları, sırasıyla).
 Future<int?> durakSec(BuildContext context, Hat hat) {
-  final sira = List<int>.generate(hat.duraklar.length, (i) => i);
   return showModalBottomSheet<int>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (_) => _AramaListesi<int>(
-      ipucu: 'Durak ara: Konevi, Kültürpark…',
-      ogeler: sira,
-      eslesir: (i, q) => kucuk(hat.duraklar[i].etiket).contains(q),
-      baslik: (i) => hat.duraklar[i].ad,
-      altBaslik: (i) => '${i + 1}. durak · kod ${hat.duraklar[i].kod.toUpperCase()}',
-    ),
+    enableDrag: false,
+    builder: (_) => DurakSecPenceresi(hat),
   );
 }
 

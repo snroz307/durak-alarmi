@@ -25,6 +25,7 @@ class _GirisEkraniState extends State<GirisEkrani> {
   final _sifre2 = TextEditingController();
   final _kod = TextEditingController();
   final _ad = TextEditingController();
+  final _soyad = TextEditingController();
   bool _aydinlatma = false;
   bool _riza = false;
   bool _gizli = true;
@@ -34,7 +35,7 @@ class _GirisEkraniState extends State<GirisEkrani> {
 
   @override
   void dispose() {
-    for (final c in [_eposta, _sifre, _sifre2, _kod, _ad]) {
+    for (final c in [_eposta, _sifre, _sifre2, _kod, _ad, _soyad]) {
       c.dispose();
     }
     super.dispose();
@@ -78,7 +79,7 @@ class _GirisEkraniState extends State<GirisEkrani> {
           await Hesap.giris(_eposta.text, _sifre.text);
         } on SunucuHatasi catch (e) {
           if (e.mesaj.contains('doğrulamadın')) {
-            _git(_Adim.kod, bilgi: e.mesaj);
+            _git(_Adim.kod, bilgi: 'E-posta adresin henüz doğrulanmamış.');
             return;
           }
           rethrow;
@@ -97,7 +98,31 @@ class _GirisEkraniState extends State<GirisEkrani> {
         if (s != null) throw SunucuHatasi(s);
         if (!_aydinlatma || !_riza) throw const SunucuHatasi('Devam etmek için iki onay kutusunu da işaretlemelisin.');
         await Hesap.kayit(_eposta.text, _sifre.text);
-        _git(_Adim.kod, bilgi: '${_eposta.text.trim()} adresine bir doğrulama kodu gönderdik. Gelen kutunu ve spam klasörünü kontrol et.');
+        _git(_Adim.kod,
+            bilgi: '${_eposta.text.trim()} adresine bir doğrulama e-postası gönderdik. Gelen kutunu ve spam klasörünü kontrol et.');
+      });
+
+  /// Kullanıcı e-postadaki bağlantıya tıkladıktan sonra: aynı e-posta ve şifreyle giriş dene.
+  Future<void> _dogruladim() => _calistir(() async {
+        try {
+          await Hesap.giris(_eposta.text, _sifre.text);
+        } on SunucuHatasi catch (e) {
+          if (e.mesaj.contains('doğrulamadın')) {
+            throw const SunucuHatasi('Hesabın henüz doğrulanmamış görünüyor. E-postadaki bağlantıya tıkladığından emin ol; '
+                'gelmediyse spam klasörüne bak ya da tekrar gönder.');
+          }
+          if (e.mesaj.contains('yanlış')) {
+            _git(_Adim.giris, bilgi: 'Hesabın doğrulandı. E-posta ve şifrenle giriş yap.');
+            return;
+          }
+          rethrow;
+        }
+        if (!mounted) return;
+        if (Hesap.hazir) {
+          Navigator.pop(context);
+        } else {
+          _git(_Adim.profil);
+        }
       });
 
   Future<void> _koduOnayla() => _calistir(() async {
@@ -133,7 +158,10 @@ class _GirisEkraniState extends State<GirisEkrani> {
 
   Future<void> _profilKaydet() => _calistir(() async {
         if (!_aydinlatma || !_riza) throw const SunucuHatasi('Devam etmek için iki onay kutusunu da işaretlemelisin.');
-        await Hesap.profilKaydet(_ad.text, kvkkSurum);
+        if (_ad.text.trim().length < 2 || _soyad.text.trim().length < 2) {
+          throw const SunucuHatasi('Adını ve soyadını yaz.');
+        }
+        await Hesap.profilKaydet(_ad.text, _soyad.text, kvkkSurum);
         if (mounted) Navigator.pop(context);
       });
 
@@ -145,7 +173,7 @@ class _GirisEkraniState extends State<GirisEkrani> {
       _Adim.kayit => 'Hesap oluştur',
       _Adim.kod => 'E-postanı doğrula',
       _Adim.sifreUnuttum || _Adim.sifreKod => 'Şifreni yenile',
-      _Adim.profil => 'Takma adını seç',
+      _Adim.profil => 'Adın ve soyadın',
     };
     return Scaffold(
       appBar: AppBar(title: Text(baslik)),
@@ -225,7 +253,6 @@ class _GirisEkraniState extends State<GirisEkrani> {
           _alan(_eposta, 'E-posta', tip: TextInputType.emailAddress),
           _alan(_sifre, 'Şifre', sifre: true),
           _dugme('Giriş yap', _girisYap),
-          TextButton(onPressed: () => _git(_Adim.sifreUnuttum), child: const Text('Şifremi unuttum')),
           const Divider(height: 32),
           OutlinedButton(
             style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
@@ -246,19 +273,27 @@ class _GirisEkraniState extends State<GirisEkrani> {
           TextButton(onPressed: () => _git(_Adim.giris), child: const Text('Zaten hesabım var')),
         ],
       _Adim.kod => [
-          _alan(_kod, 'E-postadaki kod', tip: TextInputType.number, uzunluk: 10),
-          _dugme('Doğrula', _koduOnayla),
+          const Text('📧  E-postana bir doğrulama bağlantısı gönderdik.',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          const Text(
+            '1. "Confirm your email address" konulu e-postayı aç.\n'
+            '2. İçindeki bağlantıya dokun. Açılan sayfa hata verse bile hesabın doğrulanır.\n'
+            '3. Buraya dön ve aşağıdaki düğmeye bas.',
+            style: TextStyle(height: 1.5),
+          ),
+          const SizedBox(height: 16),
+          if (_sifre.text.isEmpty) _alan(_sifre, 'Şifren', sifre: true),
+          _dugme('Doğruladım, giriş yap', _dogruladim),
           TextButton(
             onPressed: _bekle
                 ? null
                 : () => _calistir(() async {
                       await Hesap.kodTekrarGonder(_eposta.text);
-                      _git(_Adim.kod, bilgi: 'Yeni kod gönderildi.');
+                      _git(_Adim.kod, bilgi: 'Doğrulama e-postası tekrar gönderildi.');
                     }),
-            child: const Text('Kodu tekrar gönder'),
+            child: const Text('E-postayı tekrar gönder'),
           ),
-          const Text('E-postadaki bağlantıya tıkladıysan doğrulama tamamlanmıştır; geri dönüp giriş yapabilirsin.',
-              style: TextStyle(fontSize: 13)),
           TextButton(onPressed: () => _git(_Adim.giris), child: const Text('Giriş ekranına dön')),
         ],
       _Adim.sifreUnuttum => [
@@ -273,11 +308,23 @@ class _GirisEkraniState extends State<GirisEkrani> {
           _dugme('Şifreyi kaydet', _yeniSifreKaydet),
         ],
       _Adim.profil => [
-          Text('Paylaşımlarında e-postan değil, bu takma ad görünür.', style: t.bodyMedium),
+          Text('Paylaşımlarında adın ve soyadının yalnızca baş harfi görünür. Tam soyadın kimseye gösterilmez.',
+              style: t.bodyMedium),
           const SizedBox(height: 16),
-          _alan(_ad, 'Takma ad', ipucu: 'ör. SelçukluYolcusu', uzunluk: 20),
-          const Text('3-20 karakter; harf, rakam, nokta ve alt çizgi. Uygunsuz ya da resmi kurum gibi görünen adlar kabul edilmez.',
-              style: TextStyle(fontSize: 13)),
+          _alan(_ad, 'Ad', ipucu: 'ör. Ayşe', uzunluk: 30),
+          _alan(_soyad, 'Soyad', ipucu: 'ör. Yılmaz', uzunluk: 30),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _ad,
+            builder: (_, a, __) => ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _soyad,
+              builder: (_, s, __) => Text(
+                a.text.trim().isEmpty || s.text.trim().isEmpty
+                    ? 'Uygunsuz, şaka ya da anlamsız adlar kabul edilmez.'
+                    : 'Paylaşımlarında "${a.text.trim().split(' ').first} ${s.text.trim()[0].toUpperCase()}." olarak görüneceksin.',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
           const SizedBox(height: 8),
           ..._onaylar(),
           const SizedBox(height: 8),

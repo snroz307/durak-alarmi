@@ -71,7 +71,35 @@ class _Kart extends StatelessWidget {
   final Gonderi g;
   final VoidCallback? onTap;
   final Widget? alt;
-  const _Kart(this.g, {this.onTap, this.alt});
+  final VoidCallback? silindi;
+  const _Kart(this.g, {this.onTap, this.alt, this.silindi});
+
+  bool get _benim => g.benim;
+
+  Future<void> _sil(BuildContext context) async {
+    final evet = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Paylaşım silinsin mi?'),
+        content: Text(g.tur == 'soru' ? 'Soru ve altındaki bütün cevaplar kalıcı olarak silinir.' : 'Bu paylaşım kalıcı olarak silinir.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sil')),
+        ],
+      ),
+    );
+    if (evet != true || !context.mounted) return;
+    final m = ScaffoldMessenger.of(context);
+    try {
+      await Sunucu.sil(g.id);
+      m.showSnackBar(const SnackBar(content: Text('Paylaşım silindi.')));
+      silindi?.call();
+    } on SunucuHatasi catch (e) {
+      m.showSnackBar(SnackBar(content: Text(e.mesaj)));
+    } catch (_) {
+      m.showSnackBar(const SnackBar(content: Text('Silinemedi, internetini kontrol et.')));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -97,7 +125,8 @@ class _Kart extends StatelessWidget {
             ),
             PopupMenuButton<String>(
               icon: const Icon(Icons.more_vert, size: 20),
-              onSelected: (_) async {
+              onSelected: (secim) async {
+                if (secim == 'sil') return _sil(context);
                 if (!await girisGerekli(context)) return;
                 try {
                   await Sunucu.sikayet(g.id);
@@ -111,7 +140,10 @@ class _Kart extends StatelessWidget {
                   }
                 }
               },
-              itemBuilder: (_) => const [PopupMenuItem(value: 's', child: Text('Uygunsuz olarak bildir'))],
+              itemBuilder: (_) => [
+                if (_benim) const PopupMenuItem(value: 'sil', child: Text('Paylaşımımı sil')),
+                if (!_benim) const PopupMenuItem(value: 's', child: Text('Uygunsuz olarak bildir')),
+              ],
             ),
           ]),
         ),
@@ -325,7 +357,7 @@ class _AkisState extends State<_Akis> with _Yukleyici<_Akis> {
                     trailing: Text(once(g.zaman), style: const TextStyle(fontSize: 12)),
                   ),
                 )
-              : _Kart(g),
+              : _Kart(g, silindi: yenile),
       ]),
     );
   }
@@ -373,6 +405,7 @@ class _SoruCevapState extends State<_SoruCevap> with _Yukleyici<_SoruCevap> {
         if (veri != null && veri!.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('Henüz soru yok.')),
         for (final g in veri ?? const <Gonderi>[])
           _Kart(g,
+              silindi: yenile,
               onTap: () => _ac(g),
               alt: const Padding(
                 padding: EdgeInsets.only(top: 6),
@@ -398,12 +431,12 @@ class _CevaplarState extends State<_Cevaplar> with _Yukleyici<_Cevaplar> {
   @override
   Widget build(BuildContext context) {
     return ListView(padding: const EdgeInsets.all(16), children: [
-      _Kart(widget.soru),
+      _Kart(widget.soru, silindi: () => Navigator.pop(context)),
       const SizedBox(height: 8),
       Text('Cevaplar', style: Theme.of(context).textTheme.titleMedium),
       if (hata != null) Text(hata!),
       if (veri != null && veri!.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('Henüz cevap yok.')),
-      for (final g in veri ?? const <Gonderi>[]) _Kart(g),
+      for (final g in veri ?? const <Gonderi>[]) _Kart(g, silindi: yenile),
       _Yazici(
         ipucu: 'Cevabını yaz: ör. "Zafer\'den 74\'e bin"',
         dugme: 'Cevapla',
@@ -477,7 +510,7 @@ class _PuanlarState extends State<_Puanlar> with _Yukleyici<_Puanlar> {
           const SizedBox(height: 8),
           Text(ort == null ? 'Bu hatta henüz puan yok.' : '${ort.toStringAsFixed(1)} / 5 · ${l.length} değerlendirme',
               style: t.titleLarge),
-          for (final g in l) _Kart(g),
+          for (final g in l) _Kart(g, silindi: yenile),
         ],
       ]),
     );
