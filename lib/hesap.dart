@@ -239,10 +239,11 @@ class Hesap {
     return j;
   }
 
-  static Future<void> profilKaydet(String takmaAd, String kvkkSurum) async {
-    final j = await islev({'islem': 'profil', 'takma_ad': takmaAd.trim(), 'kvkk_surum': kvkkSurum});
+  /// Ad ve soyadı kaydeder. Sunucu denetler; herkese görünen ad "Ad S." biçimindedir.
+  static Future<void> profilKaydet(String ad, String soyad, String kvkkSurum) async {
+    final j = await islev({'islem': 'profil', 'ad': ad.trim(), 'soyad': soyad.trim(), 'kvkk_surum': kvkkSurum});
     final k = durum.value!;
-    durum.value = Kullanici(k.id, k.eposta, (j['takma_ad'] as String?) ?? takmaAd.trim());
+    durum.value = Kullanici(k.id, k.eposta, j['takma_ad'] as String?);
     await _diskeYaz();
   }
 

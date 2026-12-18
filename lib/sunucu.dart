@@ -20,7 +20,8 @@ class Gonderi {
   final int? deger; // doluluk 1-4 ya da puan 1-5
   final int? ustId; // cevaplar için sorunun id'si
   final bool dogrulandi; // doluluk: konumla otobüste olduğu doğrulandı mı
-  const Gonderi(this.id, this.zaman, this.tur, this.hat, this.durak, this.metin, this.takmaAd, this.deger, this.ustId,
+  bool benim = false; // bu paylaşımı okuyan kişi mi yazdı (kimlik gösterilmeden)
+  Gonderi(this.id, this.zaman, this.tur, this.hat, this.durak, this.metin, this.takmaAd, this.deger, this.ustId,
       this.dogrulandi);
 
   factory Gonderi.json(Map<String, dynamic> j) => Gonderi(
@@ -120,7 +121,25 @@ class Sunucu {
     if (son != null) q['olusturma'] = 'gte.${DateTime.now().toUtc().subtract(son).toIso8601String()}';
     final r = await http.get(_adres('gonderiler', q), headers: await _baslik()).timeout(_sure);
     if (r.statusCode != 200) throw SunucuHatasi('Sunucu hatası ${r.statusCode}');
-    return (jsonDecode(r.body) as List).map((e) => Gonderi.json(e as Map<String, dynamic>)).toList();
+    final l = (jsonDecode(r.body) as List).map((e) => Gonderi.json(e as Map<String, dynamic>)).toList();
+    await _benimOlanlariIsaretle(l);
+    return l;
+  }
+
+  /// Giriş yapılmışsa listedeki kendi paylaşımlarını işaretler ("Sil" menüsü için).
+  static Future<void> _benimOlanlariIsaretle(List<Gonderi> l) async {
+    if (!Hesap.girisli || l.isEmpty) return;
+    try {
+      final r = await http
+          .post(_adres('rpc/benim_olanlar'),
+              headers: await _baslik(girisZorunlu: true), body: jsonEncode({'p_ids': [for (final g in l) g.id]}))
+          .timeout(_sure);
+      if (r.statusCode != 200) return;
+      final benim = {for (final e in jsonDecode(r.body) as List) (e is num ? e : (e as Map).values.first as num).toInt()};
+      for (final g in l) {
+        g.benim = benim.contains(g.id);
+      }
+    } catch (_) {}
   }
 
   /// Anlık durum, soru, cevap ya da puan gönderir. Sunucuda yapay zekâ denetiminden geçer;
@@ -164,6 +183,16 @@ class Sunucu {
       'dogruluk': dogruluk,
     });
     return (j['dogrulandi'] as bool?) ?? false;
+  }
+
+  /// Kullanıcının kendi paylaşımını siler (sunucu yalnızca sahibine izin verir).
+  static Future<void> sil(int id) async {
+    final r = await http
+        .delete(_adres('gonderiler', {'id': 'eq.$id', 'select': 'id'}),
+            headers: {...await _baslik(girisZorunlu: true), 'Prefer': 'return=representation'})
+        .timeout(_sure);
+    if (r.statusCode >= 300) throw SunucuHatasi('Silinemedi (${r.statusCode})');
+    if ((jsonDecode(r.body) as List).isEmpty) throw const SunucuHatasi('Bu paylaşımı yalnızca yazan kişi silebilir.');
   }
 
   static Future<void> sikayet(int id) async {

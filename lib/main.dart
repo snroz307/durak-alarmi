@@ -380,7 +380,7 @@ void _hesapMenusu(BuildContext context) {
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(
           leading: const Icon(Icons.account_circle),
-          title: Text(k == null ? 'Giriş yap / Kayıt ol' : (k.takmaAd ?? 'Takma adını seç')),
+          title: Text(k == null ? 'Giriş yap / Kayıt ol' : (k.takmaAd ?? 'Adını ve soyadını yaz')),
           subtitle: Text(k == null ? 'Paylaşım yapmak için' : k.eposta),
           onTap: () {
             Navigator.pop(ctx);
@@ -433,7 +433,7 @@ Future<void> _hesapSil(BuildContext context) async {
     builder: (ctx) => AlertDialog(
       title: const Text('Hesabın silinsin mi?'),
       content: const Text(
-          'Hesabın, takma adın ve bütün paylaşımların kalıcı olarak silinir. Bu işlem geri alınamaz.'),
+          'Hesabın, adın soyadın ve bütün paylaşımların kalıcı olarak silinir. Bu işlem geri alınamaz.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
         FilledButton(
