@@ -1,7 +1,7 @@
 name: durak_alarmi
 description: Konya şehir içi akıllı yolcu bilgilendirme — durak alarmı, yoğunluk, yorum ve arıza bildirimi.
 publish_to: 'none'
-version: 1.2.0+3
+version: 1.3.0+6
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -18,6 +18,8 @@ dependencies:
   flutter_secure_storage: ^9.2.2
   flutter_map: ^8.1.1
   latlong2: ^0.9.1
+  vibration: ^3.1.3
+  flutter_volume_controller: ^1.3.4
 
 dev_dependencies:
   flutter_test:
