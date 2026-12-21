@@ -7,12 +7,16 @@ import 'ekranlar/bekle.dart';
 import 'ekranlar/giris.dart';
 import 'ekranlar/harita.dart';
 import 'ekranlar/kvkk.dart';
+import 'ekranlar/otobusum_ekrani.dart';
 import 'ekranlar/topluluk.dart';
 import 'ekranlar/yogunluk.dart';
+import 'ekranlar/yonetici.dart';
 import 'ekranlar/yolculuk.dart';
 import 'hesap.dart';
+import 'otobusum.dart';
 import 'paylasim.dart';
 import 'sehir.dart';
+import 'sunucu.dart';
 import 'veri.dart';
 
 Future<void> main() async {
@@ -22,6 +26,10 @@ Future<void> main() async {
   await Veri.yukle(il.veriVar ? il.plaka : 42);
   await Alarm.baslat();
   await Hesap.yukle();
+  await Otobusum.yukle();
+  // Yönetici mi? Giriş/çıkışta yeniden kontrol edilir (açılışı bekletmez)
+  Hesap.durum.addListener(Sunucu.yoneticiKontrol);
+  Sunucu.yoneticiKontrol();
   runApp(const Uygulama());
 }
 
@@ -376,8 +384,10 @@ void _hesapMenusu(BuildContext context) {
   showModalBottomSheet(
     context: context,
     useSafeArea: true,
+    isScrollControlled: true,
     builder: (ctx) => SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(
           leading: const Icon(Icons.account_circle),
           title: Text(k == null ? 'Giriş yap / Kayıt ol' : (k.takmaAd ?? 'Adını ve soyadını yaz')),
@@ -385,6 +395,25 @@ void _hesapMenusu(BuildContext context) {
           onTap: () {
             Navigator.pop(ctx);
             if (!Hesap.hazir) girisGerekli(context);
+          },
+        ),
+        if (Sunucu.yonetici.value)
+          ListTile(
+            leading: const Icon(Icons.shield, color: kirmizi),
+            title: const Text('Yönetici paneli', style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: const Text('Şikâyet edilen paylaşımlar'),
+            onTap: () {
+              Navigator.pop(ctx);
+              Navigator.of(context).push(MaterialPageRoute(builder: (_) => const YoneticiEkrani()));
+            },
+          ),
+        ListTile(
+          leading: const Icon(Icons.directions_bus_filled),
+          title: const Text('Otobüsümü özelleştir'),
+          subtitle: const Text('Haritada konumunda görünen otobüs'),
+          onTap: () {
+            Navigator.pop(ctx);
+            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const OtobusumEkrani()));
           },
         ),
         ListTile(
@@ -422,7 +451,8 @@ void _hesapMenusu(BuildContext context) {
             },
           ),
         ],
-      ]),
+        ]),
+      ),
     ),
   );
 }

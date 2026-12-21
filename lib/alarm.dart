@@ -5,7 +5,9 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_volume_controller/flutter_volume_controller.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:vibration/vibration.dart';
 
 import 'bekleme.dart';
 import 'veri.dart';
@@ -56,6 +58,22 @@ class Alarm {
   static Timer? _titret;
   /// Alarm şu an çalıyor mu (ses/titreşim döngüsü)
   static final caliyor = ValueNotifier<bool>(false);
+  /// Ses çalınamazsa sebebi (ekranda gösterilir; sorunu bulmayı kolaylaştırır)
+  static final sesHatasi = ValueNotifier<String?>(null);
+  static double? _eskiSes; // alarmdan önceki ses düzeyi (alarm bitince geri konur)
+  static bool get _android => defaultTargetPlatform == TargetPlatform.android;
+
+  /// Sesin çalacağı ortam: iPhone'da sessiz moda rağmen çalar, Android'de "alarm" ses kanalını kullanır.
+  static final _sesOrtami = AudioContext(
+    iOS: AudioContextIOS(category: AVAudioSessionCategory.playback),
+    android: AudioContextAndroid(
+      isSpeakerphoneOn: true,
+      stayAwake: true,
+      contentType: AndroidContentType.sonification,
+      usageType: AndroidUsageType.alarm,
+      audioFocus: AndroidAudioFocus.gainTransientExclusive,
+    ),
+  );
 
   static final _titresim = Int64List.fromList([0, 900, 400, 900, 400, 900]);
 
@@ -237,26 +255,9 @@ class Alarm {
   static Future<void> uyar(String metin, UyariTuru tur, {String baslik = 'UYAN — durağın geliyor'}) async {
     // 1) Uygulamanın kendi alarmı: sen susturana kadar sürer, iPhone'da sessiz moda rağmen duyulur
     caliyor.value = true;
-    if (tur.sesli) {
-      try {
-        await _oynatici.setAudioContext(AudioContext(
-          iOS: AudioContextIOS(category: AVAudioSessionCategory.playback),
-          android: AudioContextAndroid(
-            stayAwake: true,
-            contentType: AndroidContentType.sonification,
-            usageType: AndroidUsageType.alarm,
-            audioFocus: AndroidAudioFocus.gainTransient,
-          ),
-        ));
-        await _oynatici.setReleaseMode(ReleaseMode.loop);
-        await _oynatici.play(AssetSource('alarm.wav'), volume: 1.0);
-      } catch (_) {}
-    }
-    if (tur.titresimli) {
-      HapticFeedback.vibrate();
-      _titret?.cancel();
-      _titret = Timer.periodic(const Duration(milliseconds: 1200), (_) => HapticFeedback.vibrate());
-    }
+    sesHatasi.value = null;
+    if (tur.sesli) await _sesiCal();
+    if (tur.titresimli) await _titresimBaslat();
     // Kendiliğinden 3 dakika sonra sus (pil için)
     Future.delayed(const Duration(minutes: 3), () { if (caliyor.value) _sustur(); });
 
@@ -285,18 +286,70 @@ class Alarm {
         ),
         iOS: const DarwinNotificationDetails(
           presentAlert: true,
-          presentSound: false,
+          presentSound: true, // yedek: uygulamanın sesi bir sebeple çalmazsa bildirim sesi duyulur
           interruptionLevel: InterruptionLevel.timeSensitive,
         ),
       ),
     );
   }
 
+  /// Ses düzeyini en yükseğe çeker ve alarm sesini döngüyle çalar.
+  static Future<void> _sesiCal() async {
+    // Önce ses düzeyi: medya sesi kısıksa alarm duyulmaz. Eski düzey alarm bitince geri konur.
+    try {
+      final akim = _android ? AudioStream.alarm : AudioStream.music;
+      await FlutterVolumeController.updateShowSystemUI(false);
+      _eskiSes ??= await FlutterVolumeController.getVolume(stream: akim);
+      await FlutterVolumeController.setVolume(1.0, stream: akim);
+    } catch (_) {
+      // Ses düzeyi değiştirilemese de alarm çalmaya devam eder
+    }
+    try {
+      await AudioPlayer.global.setAudioContext(_sesOrtami);
+      await _oynatici.setAudioContext(_sesOrtami);
+      await _oynatici.setReleaseMode(ReleaseMode.loop);
+      await _oynatici.setVolume(1.0);
+      await _oynatici.play(AssetSource('alarm.wav'), volume: 1.0);
+    } catch (e) {
+      sesHatasi.value = 'Alarm sesi çalınamadı: $e';
+    }
+  }
+
+  /// Güçlü, sürekli titreşim. Android'de en yüksek şiddetle; iPhone'da kısa aralıklarla tekrar eder.
+  static Future<void> _titresimBaslat() async {
+    _titret?.cancel();
+    try {
+      if (_android) {
+        await Vibration.vibrate(
+          pattern: [0, 1200, 300, 1200, 300],
+          intensities: [0, 255, 0, 255, 0],
+          repeat: 0, // sen susturana kadar
+        );
+      } else {
+        await Vibration.vibrate(pattern: [0, 800, 150, 800], repeat: 0);
+      }
+    } catch (_) {}
+    // Yedek (özellikle iPhone): her 700 ms'de bir sistem titreşimi + güçlü dokunuş
+    HapticFeedback.vibrate();
+    _titret = Timer.periodic(const Duration(milliseconds: 700), (_) {
+      HapticFeedback.vibrate();
+      HapticFeedback.heavyImpact();
+    });
+  }
+
   static Future<void> _sustur() async {
     caliyor.value = false;
     _titret?.cancel();
     _titret = null;
+    try { await Vibration.cancel(); } catch (_) {}
     try { await _oynatici.stop(); } catch (_) {}
+    final eski = _eskiSes;
+    _eskiSes = null;
+    if (eski != null) {
+      try {
+        await FlutterVolumeController.setVolume(eski, stream: _android ? AudioStream.alarm : AudioStream.music);
+      } catch (_) {}
+    }
   }
 
   static Future<void> uyandim() async {
@@ -307,7 +360,7 @@ class Alarm {
   /// Ayarlar ekranında uyarıyı denemek için 3 saniyelik örnek
   static Future<void> dene(UyariTuru tur) async {
     await _cal(const Durak('test', 'Deneme durağı', 0, 0), 0, tur);
-    Future.delayed(const Duration(seconds: 3), uyandim);
+    Future.delayed(const Duration(seconds: 4), uyandim);
   }
 
   static Future<void> durdur({bool alarmKalsin = false}) async {

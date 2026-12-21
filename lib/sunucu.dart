@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'hesap.dart';
@@ -9,6 +10,29 @@ import 'sunucu_ayar.dart';
 export 'hesap.dart' show SunucuHatasi;
 
 /// Topluluk gönderisi: anlık durum, soru, cevap, doluluk bildirimi ya da hat puanı.
+/// Yönetici panelinde şikâyet edilmiş bir paylaşım.
+class Bildirilen {
+  final int id;
+  final DateTime zaman;
+  final String tur;
+  final String il;
+  final String? hat;
+  final String metin;
+  final String takmaAd;
+  final int sikayet;
+  const Bildirilen(this.id, this.zaman, this.tur, this.il, this.hat, this.metin, this.takmaAd, this.sikayet);
+  factory Bildirilen.json(Map<String, dynamic> j) => Bildirilen(
+        (j['id'] as num).toInt(),
+        DateTime.tryParse(j['olusturma'] as String? ?? '')?.toLocal() ?? DateTime.now(),
+        j['tur'] as String? ?? '',
+        j['il'] as String? ?? '',
+        j['hat'] as String?,
+        j['metin'] as String? ?? '',
+        j['takma_ad'] as String? ?? 'Yolcu',
+        (j['sikayet'] as num?)?.toInt() ?? 0,
+      );
+}
+
 class Gonderi {
   final int id;
   final DateTime zaman;
@@ -193,6 +217,50 @@ class Sunucu {
         .timeout(_sure);
     if (r.statusCode >= 300) throw SunucuHatasi('Silinemedi (${r.statusCode})');
     if ((jsonDecode(r.body) as List).isEmpty) throw const SunucuHatasi('Bu paylaşımı yalnızca yazan kişi silebilir.');
+  }
+
+  // ─────────────────────────── Yönetici (moderatör) ───────────────────────────
+
+  /// Giriş yapan kullanıcı yönetici mi? (Yönetici menüsü ve "Kaldır" seçeneği buna göre görünür.)
+  static final yonetici = ValueNotifier<bool>(false);
+
+  static Future<void> yoneticiKontrol() async {
+    if (!hazir || !Hesap.girisli) {
+      yonetici.value = false;
+      return;
+    }
+    try {
+      final r = await http
+          .post(_adres('rpc/ben_yonetici'), headers: await _baslik(girisZorunlu: true), body: '{}')
+          .timeout(_sure);
+      yonetici.value = r.statusCode == 200 && jsonDecode(r.body) == true;
+    } catch (_) {
+      yonetici.value = false;
+    }
+  }
+
+  static Future<void> _yoneticiIslem(String islev, int id) async {
+    final r = await http
+        .post(_adres('rpc/$islev'), headers: await _baslik(girisZorunlu: true), body: jsonEncode({'gid': id}))
+        .timeout(_sure);
+    if (r.statusCode >= 300) {
+      throw SunucuHatasi(r.body.contains('yönetici') ? 'Bu işlem için yönetici yetkisi gerekir.' : 'İşlem yapılamadı (${r.statusCode})');
+    }
+  }
+
+  /// Yönetici: paylaşımı kaldırır (kimin yazdığına bakmaksızın).
+  static Future<void> yoneticiSil(int id) => _yoneticiIslem('yonetici_sil', id);
+
+  /// Yönetici: şikâyetleri temizler, paylaşım yayında kalır.
+  static Future<void> yoneticiTemizle(int id) => _yoneticiIslem('yonetici_temizle', id);
+
+  /// Yönetici: şikâyet edilen paylaşımlar.
+  static Future<List<Bildirilen>> bildirilenler() async {
+    final r = await http
+        .post(_adres('rpc/yonetici_bildirilenler'), headers: await _baslik(girisZorunlu: true), body: '{}')
+        .timeout(_sure);
+    if (r.statusCode != 200) throw SunucuHatasi('Liste alınamadı (${r.statusCode})');
+    return [for (final e in jsonDecode(r.body) as List) Bildirilen.json(e as Map<String, dynamic>)];
   }
 
   static Future<void> sikayet(int id) async {
