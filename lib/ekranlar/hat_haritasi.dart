@@ -5,12 +5,13 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../otobusum.dart';
 import '../sehir.dart';
 import '../veri.dart';
 
 const _sari = Color(0xFFFFC107);
 const _koyu = Color(0xFF1A1A1A);
-const _mavi = Color(0xFF1E88E5);
+const _mavi = Color(0xFF1E88E5); // en yakın durak vurgusu
 
 /// Kullanıcının konumu. Önce telefonun bildiği son konum (anında), sonra güncel konum.
 /// Konum yalnızca telefonda kullanılır, hiçbir yere gönderilmez.
@@ -31,20 +32,6 @@ class _Konum {
       gelince(son = LatLng(p.latitude, p.longitude));
     } catch (_) {}
   }
-}
-
-/// Mavi "buradasın" noktası.
-class _BenIsareti extends StatelessWidget {
-  const _BenIsareti();
-  @override
-  Widget build(BuildContext context) => Container(
-        decoration: BoxDecoration(
-          color: _mavi,
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white, width: 3),
-          boxShadow: const [BoxShadow(blurRadius: 6, color: Colors.black26)],
-        ),
-      );
 }
 
 class _Nokta extends StatelessWidget {
@@ -281,7 +268,7 @@ class _HatSecPenceresiState extends State<HatSecPenceresi> {
                                 ),
                               ),
                           if (_ben != null)
-                            Marker(point: _ben!, width: 22, height: 22, child: const _BenIsareti()),
+                            Marker(point: _ben!, width: BenIsareti.genislik, height: BenIsareti.yukseklik, child: const BenIsareti()),
                         ]),
                         const SimpleAttributionWidget(source: Text('OpenStreetMap katkıcıları')),
                       ],
@@ -303,7 +290,7 @@ class _HatSecPenceresiState extends State<HatSecPenceresi> {
                               ? (_not ?? '${on.id} · ${on.duraklar.first.ad} → ${on.duraklar.last.ad}')
                               : _ben == null
                                   ? 'Konumunu açarsan yakınındaki durakları gösteririm.'
-                                  : 'Mavi nokta sensin. Bir durağa dokun, oradan geçen hatları göstereyim.',
+                                  : 'Otobüsün senin konumun. Bir durağa dokun, oradan geçen hatları göstereyim.',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _koyu),
@@ -529,7 +516,7 @@ class _DurakSecPenceresiState extends State<DurakSecPenceresi> {
                               ),
                             ),
                           if (_ben != null)
-                            Marker(point: _ben!, width: 22, height: 22, child: const _BenIsareti()),
+                            Marker(point: _ben!, width: BenIsareti.genislik, height: BenIsareti.yukseklik, child: const BenIsareti()),
                         ]),
                         const SimpleAttributionWidget(source: Text('OpenStreetMap katkıcıları')),
                       ],

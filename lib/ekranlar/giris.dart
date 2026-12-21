@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../hesap.dart';
 import 'kvkk.dart';
@@ -79,7 +80,17 @@ class _GirisEkraniState extends State<GirisEkrani> {
           await Hesap.giris(_eposta.text, _sifre.text);
         } on SunucuHatasi catch (e) {
           if (e.mesaj.contains('doğrulamadın')) {
-            _git(_Adim.kod, bilgi: 'E-posta adresin henüz doğrulanmamış.');
+            var gitti = true;
+            try {
+              await Hesap.kodTekrarGonder(_eposta.text);
+            } catch (_) {
+              gitti = false; // az önce gönderildiyse sınır yüzünden reddedilir; eski kod hâlâ geçerli olabilir
+            }
+            _kod.clear();
+            _git(_Adim.kod,
+                bilgi: gitti
+                    ? 'E-posta adresin henüz doğrulanmamış. ${_eposta.text.trim()} adresine yeni bir kod gönderdik.'
+                    : 'E-posta adresin henüz doğrulanmamış. E-postana gelen son kodu gir.');
             return;
           }
           rethrow;
@@ -98,8 +109,9 @@ class _GirisEkraniState extends State<GirisEkrani> {
         if (s != null) throw SunucuHatasi(s);
         if (!_aydinlatma || !_riza) throw const SunucuHatasi('Devam etmek için iki onay kutusunu da işaretlemelisin.');
         await Hesap.kayit(_eposta.text, _sifre.text);
+        _kod.clear();
         _git(_Adim.kod,
-            bilgi: '${_eposta.text.trim()} adresine bir doğrulama e-postası gönderdik. Gelen kutunu ve spam klasörünü kontrol et.');
+            bilgi: '${_eposta.text.trim()} adresine 6 haneli bir kod gönderdik. Gelen kutunu ve spam klasörünü kontrol et.');
       });
 
   /// Kullanıcı e-postadaki bağlantıya tıkladıktan sonra: aynı e-posta ve şifreyle giriş dene.
@@ -126,7 +138,7 @@ class _GirisEkraniState extends State<GirisEkrani> {
       });
 
   Future<void> _koduOnayla() => _calistir(() async {
-        if (!RegExp(r'^\d{6,10}$').hasMatch(_kod.text.trim())) throw const SunucuHatasi('E-postadaki kodu yaz.');
+        if (!RegExp(r'^\d{6,10}$').hasMatch(_kod.text.trim())) throw const SunucuHatasi('E-postadaki 6 haneli kodu yaz.');
         await Hesap.kodDogrula(_eposta.text, _kod.text);
         if (!mounted) return;
         if (Hesap.hazir) {
@@ -139,7 +151,7 @@ class _GirisEkraniState extends State<GirisEkrani> {
   Future<void> _sifirlamaIste() => _calistir(() async {
         if (!_epostaGecerli()) throw const SunucuHatasi('Geçerli bir e-posta adresi yaz.');
         await Hesap.sifreSifirlamaIste(_eposta.text);
-        _git(_Adim.sifreKod, bilgi: 'Bu e-postayla bir hesap varsa bir kod gönderdik.');
+        _git(_Adim.sifreKod, bilgi: 'Bu e-postayla bir hesap varsa 6 haneli bir kod gönderdik.');
       });
 
   Future<void> _yeniSifreKaydet() => _calistir(() async {
@@ -216,6 +228,27 @@ class _GirisEkraniState extends State<GirisEkrani> {
         ),
       );
 
+  /// Büyük, ortalı, yalnızca rakam alan kod kutusu. iPhone'da gelen kodu klavyenin üstünde önerir.
+  Widget _kodAlani() => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextField(
+          controller: _kod,
+          keyboardType: TextInputType.number,
+          autofillHints: const [AutofillHints.oneTimeCode],
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, letterSpacing: 10),
+          decoration: const InputDecoration(
+            hintText: '••••••',
+            border: OutlineInputBorder(),
+            counterText: '',
+          ),
+          onChanged: (v) {
+            if (v.length == 6 && _adim == _Adim.kod && !_bekle) _koduOnayla(); // 6 hane girilince kendiliğinden onayla
+          },
+        ),
+      );
+
   Widget _dugme(String yazi, VoidCallback is_) => FilledButton(
         style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
         onPressed: _bekle ? null : is_,
@@ -253,7 +286,16 @@ class _GirisEkraniState extends State<GirisEkrani> {
           _alan(_eposta, 'E-posta', tip: TextInputType.emailAddress),
           _alan(_sifre, 'Şifre', sifre: true),
           _dugme('Giriş yap', _girisYap),
-          const Divider(height: 32),
+          TextButton(
+            onPressed: () {
+              _kod.clear();
+              _sifre.clear();
+              _sifre2.clear();
+              _git(_Adim.sifreUnuttum);
+            },
+            child: const Text('Şifremi unuttum'),
+          ),
+          const Divider(height: 24),
           OutlinedButton(
             style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
             onPressed: () => _git(_Adim.kayit),
@@ -273,36 +315,54 @@ class _GirisEkraniState extends State<GirisEkrani> {
           TextButton(onPressed: () => _git(_Adim.giris), child: const Text('Zaten hesabım var')),
         ],
       _Adim.kod => [
-          const Text('📧  E-postana bir doğrulama bağlantısı gönderdik.',
+          const Text('📧  E-postana 6 haneli bir kod gönderdik',
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 10),
-          const Text(
-            '1. "Confirm your email address" konulu e-postayı aç.\n'
-            '2. İçindeki bağlantıya dokun. Açılan sayfa hata verse bile hesabın doğrulanır.\n'
-            '3. Buraya dön ve aşağıdaki düğmeye bas.',
-            style: TextStyle(height: 1.5),
-          ),
+          const SizedBox(height: 8),
+          Text('"İnecekVar doğrulama kodun" konulu e-postadaki kodu aşağıya yaz. Kod 10 dakika geçerli.',
+              style: t.bodyMedium),
           const SizedBox(height: 16),
-          if (_sifre.text.isEmpty) _alan(_sifre, 'Şifren', sifre: true),
-          _dugme('Doğruladım, giriş yap', _dogruladim),
+          _kodAlani(),
+          _dugme('Onayla', _koduOnayla),
+          const SizedBox(height: 4),
           TextButton(
             onPressed: _bekle
                 ? null
                 : () => _calistir(() async {
                       await Hesap.kodTekrarGonder(_eposta.text);
-                      _git(_Adim.kod, bilgi: 'Doğrulama e-postası tekrar gönderildi.');
+                      _kod.clear();
+                      _git(_Adim.kod, bilgi: 'Yeni kod gönderildi. Eski kod artık geçersiz.');
                     }),
-            child: const Text('E-postayı tekrar gönder'),
+            child: const Text('Kod gelmedi, tekrar gönder'),
+          ),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: const Text('E-postada kod yerine bağlantı mı var?', style: TextStyle(fontSize: 14)),
+            children: [
+              const Text('Bağlantıya dokun (açılan sayfa hata verse bile hesabın doğrulanır), sonra buraya dönüp aşağıdaki düğmeye bas.',
+                  style: TextStyle(fontSize: 13)),
+              const SizedBox(height: 10),
+              if (_sifre.text.isEmpty) _alan(_sifre, 'Şifren', sifre: true),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                onPressed: _bekle ? null : _dogruladim,
+                child: const Text('Bağlantıya bastım, giriş yap'),
+              ),
+              const SizedBox(height: 8),
+            ],
           ),
           TextButton(onPressed: () => _git(_Adim.giris), child: const Text('Giriş ekranına dön')),
         ],
       _Adim.sifreUnuttum => [
+          Text('Hesabının e-postasını yaz, şifreni yenilemen için 6 haneli bir kod gönderelim.', style: t.bodyMedium),
+          const SizedBox(height: 12),
           _alan(_eposta, 'E-posta', tip: TextInputType.emailAddress),
           _dugme('Kod gönder', _sifirlamaIste),
           TextButton(onPressed: () => _git(_Adim.giris), child: const Text('Vazgeç')),
         ],
       _Adim.sifreKod => [
-          _alan(_kod, 'E-postadaki kod', tip: TextInputType.number, uzunluk: 10),
+          Text('E-postana gelen 6 haneli kodu ve yeni şifreni yaz.', style: t.bodyMedium),
+          const SizedBox(height: 12),
+          _kodAlani(),
           _alan(_sifre, 'Yeni şifre', sifre: true, ipucu: 'En az 8 karakter, harf ve rakam'),
           _alan(_sifre2, 'Yeni şifre (tekrar)', sifre: true),
           _dugme('Şifreyi kaydet', _yeniSifreKaydet),

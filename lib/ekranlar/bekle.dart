@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../alarm.dart';
 import '../atus.dart';
@@ -11,6 +10,7 @@ import '../izmir.dart';
 import '../sunucu.dart';
 import '../veri.dart';
 import 'secici.dart';
+import 'uyari_secici.dart';
 
 /// "Otobüsümü bekliyorum": duraktayken otobüs yaklaşınca alarm.
 class BekleEkrani extends StatefulWidget {
@@ -33,12 +33,7 @@ class _BekleEkraniState extends State<BekleEkrani> {
   @override
   void initState() {
     super.initState();
-    SharedPreferences.getInstance().then((p) {
-      final i = p.getInt('uyari_turu');
-      if (i != null && i >= 0 && i < UyariTuru.values.length && mounted) {
-        setState(() => _tur = UyariTuru.values[i]);
-      }
-    });
+    UyariSecici.oku().then((t) { if (mounted) setState(() => _tur = t); });
     // Ekran açıkken liste 30 sn'de bir tazelensin
     _yenile = Timer.periodic(const Duration(seconds: 30), (_) {
       if (_durak != null && Bekleme.durum.value == null) _getir();
@@ -191,7 +186,7 @@ class _BekleEkraniState extends State<BekleEkrani> {
             onSelectionChanged: (s) => setState(() => _esik = s.first),
           ),
           const SizedBox(height: 8),
-          Text('Uyarı: ${_tur.ad} (Alarm sekmesinden değiştirilebilir)', style: const TextStyle(fontSize: 13)),
+          UyariSecici(secili: _tur, degisti: (t) => setState(() => _tur = t)),
           const SizedBox(height: 16),
           FilledButton.icon(
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),

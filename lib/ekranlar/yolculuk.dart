@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../alarm.dart';
 import '../veri.dart';
 import 'secici.dart';
+import 'uyari_secici.dart';
+import 'yol_tarifi.dart';
 
 class YolculukEkrani extends StatefulWidget {
   const YolculukEkrani({super.key});
@@ -23,18 +24,27 @@ class _YolculukEkraniState extends State<YolculukEkrani> {
   @override
   void initState() {
     super.initState();
-    SharedPreferences.getInstance().then((p) {
-      final i = p.getInt('uyari_turu');
-      if (i != null && i >= 0 && i < UyariTuru.values.length && mounted) {
-        setState(() => _tur = UyariTuru.values[i]);
-      }
-    });
+    UyariSecici.oku().then((t) { if (mounted) setState(() => _tur = t); });
+    yolAlarmi.addListener(_yoldanGeldi);
   }
 
-  Future<void> _turSec(UyariTuru t) async {
-    setState(() => _tur = t);
-    final p = await SharedPreferences.getInstance();
-    await p.setInt('uyari_turu', t.index);
+  @override
+  void dispose() {
+    yolAlarmi.removeListener(_yoldanGeldi);
+    super.dispose();
+  }
+
+  /// Yol tarifinde "Alarm kur" denince hat ve iniş durağı buraya doldurulur.
+  void _yoldanGeldi() {
+    final v = yolAlarmi.value;
+    if (v == null || !mounted) return;
+    yolAlarmi.value = null;
+    setState(() {
+      _hat = v.$1;
+      _hedef = v.$2;
+      _mesaj = 'Yol tarifinden geldi: ${v.$1.ana} numaralı hatta ${v.$1.duraklar[v.$2].ad} durağı seçildi. '
+          'Uyarı türünü kontrol edip "Alarmı kur"a bas.';
+    });
   }
 
   /// Alarmın çalacağı mesafe: hedeften [_once] önceki durak ile hedef arası (+60 m pay).
@@ -85,7 +95,24 @@ class _YolculukEkraniState extends State<YolculukEkrani> {
       Text('İneceğin durağı seç, uyu.', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
       const SizedBox(height: 6),
       const Text('Durağa yaklaşınca telefon kilitli olsa bile alarm çalar.'),
-      const SizedBox(height: 20),
+      const SizedBox(height: 16),
+      Card(
+        color: const Color(0xFF1A1A1A),
+        child: ListTile(
+          leading: const CircleAvatar(
+            backgroundColor: Color(0xFFFFC107),
+            foregroundColor: Color(0xFF1A1A1A),
+            child: Icon(Icons.alt_route),
+          ),
+          title: const Text('Nereye gidiyorsun?',
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+          subtitle: const Text('Yol tarifi ve popüler rotalar: hangi otobüse binip nerede ineceğini bul',
+              style: TextStyle(color: Colors.white70, fontSize: 12.5)),
+          trailing: const Icon(Icons.chevron_right, color: Color(0xFFFFC107)),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const YolTarifiEkrani())),
+        ),
+      ),
+      const SizedBox(height: 12),
       Card(
         child: ListTile(
           leading: const Icon(Icons.directions_bus),
@@ -135,25 +162,7 @@ class _YolculukEkraniState extends State<YolculukEkrani> {
           child: Text('Alarm, durağa yaklaşık ${mesafeYaz(_esik())} kala çalacak.'),
         ),
       const SizedBox(height: 16),
-      Text('Nasıl uyarılayım?', style: t.titleMedium),
-      const SizedBox(height: 8),
-      SegmentedButton<UyariTuru>(
-        segments: const [
-          ButtonSegment(value: UyariTuru.sesVeTitresim, icon: Icon(Icons.notifications_active), label: Text('Ses + titreşim')),
-          ButtonSegment(value: UyariTuru.titresim, icon: Icon(Icons.vibration), label: Text('Titreşim')),
-          ButtonSegment(value: UyariTuru.ses, icon: Icon(Icons.volume_up), label: Text('Ses')),
-        ],
-        selected: {_tur},
-        onSelectionChanged: (s) => _turSec(s.first),
-      ),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          onPressed: () => Alarm.dene(_tur),
-          icon: const Icon(Icons.play_arrow),
-          label: const Text('Uyarıyı 3 saniye dene'),
-        ),
-      ),
+      UyariSecici(secili: _tur, degisti: (t) => setState(() => _tur = t)),
       const SizedBox(height: 8),
       FilledButton.icon(
         style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
@@ -166,7 +175,7 @@ class _YolculukEkraniState extends State<YolculukEkrani> {
       if (_mesaj != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_mesaj!)),
       const SizedBox(height: 16),
       const Text(
-        'İpucu: Alarm sesi telefon sessizdeyken de çalar; ses düzeyini medya sesinden ayarla. Uygulamayı son uygulamalar ekranından kaydırıp kapatma. '
+        'İpucu: Uygulamayı son uygulamalar ekranından kaydırıp kapatma. '
         'Bildirim çubuğundaki "Durak alarmı açık" bildirimi takibin sürdüğünü gösterir.',
         style: TextStyle(fontSize: 13),
       ),

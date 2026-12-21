@@ -76,6 +76,37 @@ class _Kart extends StatelessWidget {
 
   bool get _benim => g.benim;
 
+  /// Yönetici: başkasının uygunsuz paylaşımını kaldırır.
+  Future<void> _yoneticiSil(BuildContext context) async {
+    final evet = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Yönetici olarak kaldır'),
+        content: Text('${g.takmaAd} adlı kullanıcının bu paylaşımı herkes için kaldırılacak'
+            '${g.tur == 'soru' ? ' (altındaki cevaplarla birlikte)' : ''}. Bu işlem kayda geçer.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE4002B), foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Kaldır'),
+          ),
+        ],
+      ),
+    );
+    if (evet != true || !context.mounted) return;
+    final m = ScaffoldMessenger.of(context);
+    try {
+      await Sunucu.yoneticiSil(g.id);
+      m.showSnackBar(const SnackBar(content: Text('Paylaşım kaldırıldı.')));
+      silindi?.call();
+    } on SunucuHatasi catch (e) {
+      m.showSnackBar(SnackBar(content: Text(e.mesaj)));
+    } catch (_) {
+      m.showSnackBar(const SnackBar(content: Text('Kaldırılamadı, internetini kontrol et.')));
+    }
+  }
+
   Future<void> _sil(BuildContext context) async {
     final evet = await showDialog<bool>(
       context: context,
@@ -127,6 +158,7 @@ class _Kart extends StatelessWidget {
               icon: const Icon(Icons.more_vert, size: 20),
               onSelected: (secim) async {
                 if (secim == 'sil') return _sil(context);
+                if (secim == 'yonetici') return _yoneticiSil(context);
                 if (!await girisGerekli(context)) return;
                 try {
                   await Sunucu.sikayet(g.id);
@@ -143,6 +175,15 @@ class _Kart extends StatelessWidget {
               itemBuilder: (_) => [
                 if (_benim) const PopupMenuItem(value: 'sil', child: Text('Paylaşımımı sil')),
                 if (!_benim) const PopupMenuItem(value: 's', child: Text('Uygunsuz olarak bildir')),
+                if (!_benim && Sunucu.yonetici.value)
+                  const PopupMenuItem(
+                    value: 'yonetici',
+                    child: Row(children: [
+                      Icon(Icons.shield, size: 18, color: Color(0xFFE4002B)),
+                      SizedBox(width: 8),
+                      Text('Kaldır (yönetici)', style: TextStyle(color: Color(0xFFE4002B))),
+                    ]),
+                  ),
               ],
             ),
           ]),

@@ -7,12 +7,14 @@ import 'package:latlong2/latlong.dart';
 
 import '../hesap.dart';
 import '../izmir.dart';
+import '../otobusum.dart';
 import '../paylasim.dart';
 import '../sehir.dart';
 import '../sunucu.dart';
 import '../veri.dart';
 import 'giris.dart';
 import 'kvkk.dart';
+import 'otobusum_ekrani.dart';
 import 'secici.dart';
 
 const _sari = Color(0xFFFFC107);
@@ -294,15 +296,10 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
             if (_ben != null)
               Marker(
                 point: _ben!,
-                width: 22,
-                height: 22,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1E88E5),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 3),
-                    boxShadow: const [BoxShadow(blurRadius: 6, color: Colors.black26)],
-                  ),
+                width: BenIsareti.genislik,
+                height: BenIsareti.yukseklik,
+                child: BenIsareti(
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const OtobusumEkrani())),
                 ),
               ),
             for (final r in _resmi)

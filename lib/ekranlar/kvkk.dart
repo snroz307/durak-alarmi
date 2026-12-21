@@ -44,6 +44,8 @@ const _bolumler = <_Bolum>[
   _Bolum('5. Ne kadar süre saklanıyor?',
       '• Anlık durum ve doluluk bildirimleri: 20 dakika görünür, 7 gün sonra tamamen silinir.\n'
       '• Soru, cevap ve puanlar: hesabınızı silene kadar (3 kişinin şikâyet ettiği paylaşım gizlenir).\n'
+      '• Uygulama yöneticileri kurallara aykırı paylaşımları kaldırabilir; kaldırma işleminin tarihi ve hangi yöneticinin yaptığı kayda geçer, kaldırılan metin saklanmaz.\n'
+      '• Haritadaki kişisel otobüsün adı, rengi ve modeli ile aradığın rotalar yalnızca telefonunda saklanır, sunucuya gönderilmez.\n'
       '• Canlı konum: en geç 5 dakika içinde silinir.\n'
       '• Hesap bilgileri: hesabınızı silene kadar. Hesabı sildiğinizde ona bağlı bütün kayıtlar kalıcı olarak silinir.'),
   _Bolum('6. Haklarınız (KVKK md. 11)',
