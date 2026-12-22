@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// Metin değişirse sürümü artır: kullanıcılardan yeniden onay istenir.
-const kvkkSurum = '2026-12-v1';
+const kvkkSurum = '2026-12-v2';
 
 /// Veri sorumlusunun adı ve iletişim adresi. Yayınlamadan önce kendi bilgilerinle değiştir.
 const veriSorumlusu = 'İnecekVar proje ekibi';
@@ -43,10 +43,16 @@ const _bolumler = <_Bolum>[
       'Bu nedenle verileriniz yurt dışına aktarılabilir; bunun için açık rızanız alınır (KVKK md. 9).'),
   _Bolum('5. Ne kadar süre saklanıyor?',
       '• Anlık durum ve doluluk bildirimleri: 20 dakika görünür, 7 gün sonra tamamen silinir.\n'
+      '• Doluluk bildirimlerinden yalnızca anonim toplamlar kalıcı tutulur (il, hat, gün tipi, saat ve bildirim sayısı); kimin bildirdiği, konum ya da metin bu toplamlarda yoktur.\n'
       '• Soru, cevap ve puanlar: hesabınızı silene kadar (3 kişinin şikâyet ettiği paylaşım gizlenir).\n'
       '• Uygulama yöneticileri kurallara aykırı paylaşımları kaldırabilir; kaldırma işleminin tarihi ve hangi yöneticinin yaptığı kayda geçer, kaldırılan metin saklanmaz.\n'
       '• Haritadaki kişisel otobüsün adı, rengi ve modeli ile aradığın rotalar yalnızca telefonunda saklanır, sunucuya gönderilmez.\n'
       '• Canlı konum: en geç 5 dakika içinde silinir.\n'
+      '• Yolculuk izi: yalnızca paylaşım sürerken tutulur, paylaşım bitince silinir. Silinmeden önce ilk ve son 300 metresi '
+      'atılarak anonim güzergâh karelerine dönüştürülür; bir kare ancak 3 farklı yolculuktan sonra gösterilir.\n'
+      '• "Otobüs geldi" bildirimleri: 7 gün sonra silinir; yalnızca anonim sefer saati toplamları (hat, durak, saat, sayı) kalır. '
+      'Bildirim için konumunuz yalnızca durakta olduğunuzu kontrol etmekte kullanılır, kaydedilmez.\n'
+      '• Yolcu durakları: eklediğiniz ya da onayladığınız durağın yeri ve adı herkese açıktır; kimin eklediği gösterilmez.\n'
       '• Hesap bilgileri: hesabınızı silene kadar. Hesabı sildiğinizde ona bağlı bütün kayıtlar kalıcı olarak silinir.'),
   _Bolum('6. Haklarınız (KVKK md. 11)',
       'Verilerinizin işlenip işlenmediğini öğrenme, bilgi isteme, amacını öğrenme, aktarıldığı kişileri bilme, eksik ya da yanlışsa '
@@ -69,6 +75,7 @@ const acikRizaMetni =
 
 const konumRizaMetni =
     'Konum paylaşımını başlattığımda, bindiğim otobüsün yerinin kimliğim gösterilmeden diğer yolculara gösterilmesine '
+    've yolculuğumun, başı ve sonu çıkarılarak anonim güzergâh ve sefer saati istatistiklerinde kullanılmasına '
     'açık rıza veriyorum. Paylaşımı istediğim an durdurabilirim.';
 
 class KvkkEkrani extends StatelessWidget {

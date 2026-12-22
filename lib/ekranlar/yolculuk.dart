@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../alarm.dart';
+import '../sehir.dart';
+import '../sunucu.dart';
 import '../veri.dart';
+import 'kitle.dart';
 import 'secici.dart';
 import 'uyari_secici.dart';
 import 'yol_tarifi.dart';
@@ -26,12 +29,93 @@ class _YolculukEkraniState extends State<YolculukEkrani> {
     super.initState();
     UyariSecici.oku().then((t) { if (mounted) setState(() => _tur = t); });
     yolAlarmi.addListener(_yoldanGeldi);
+    kitleAlarmi.addListener(_kitledenGeldi);
+    _kitledenGeldi();
   }
 
   @override
   void dispose() {
     yolAlarmi.removeListener(_yoldanGeldi);
+    kitleAlarmi.removeListener(_kitledenGeldi);
     super.dispose();
+  }
+
+  // ── Verisi olmayan iller: yolcu durağına alarm ──
+  KitleDurak? _kDurak;
+  double _kEsik = 400;
+
+  void _kitledenGeldi() {
+    final v = kitleAlarmi.value;
+    if (v == null || !mounted) return;
+    kitleAlarmi.value = null;
+    setState(() { _kDurak = v; _mesaj = null; });
+  }
+
+  Future<void> _kitleKur() async {
+    final d = _kDurak!;
+    setState(() { _bekle = true; _mesaj = null; });
+    final hat = Hat('Yolcu durağı', Sehirler.secili.value.ad, '', '', [d.durak]);
+    final hata = await Alarm.kur(hat, d.durak, _kEsik, tur: _tur);
+    if (mounted) setState(() { _bekle = false; _mesaj = hata; });
+  }
+
+  Widget _kitleKurulum(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final d = _kDurak;
+    final il = Sehirler.secili.value.ad;
+    return ListView(padding: const EdgeInsets.all(20), children: [
+      Text('İneceğin durağı seç, uyu.', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+      const SizedBox(height: 6),
+      Text('$il\'da duraklar yolcular tarafından birlikte ekleniyor. Durağa yaklaşınca telefon kilitli olsa bile alarm çalar.'),
+      const SizedBox(height: 16),
+      Card(
+        child: ListTile(
+          leading: Icon(d == null ? Icons.place : (d.kesin ? Icons.signpost : Icons.help_outline)),
+          title: Text(d?.ad ?? 'İneceğin durak'),
+          subtitle: Text(d == null
+              ? 'Yolcu duraklarından seç'
+              : d.kesin ? '${d.onay} yolcu onayladı' : 'Onay bekliyor (${d.onay}/3), yine de alarm kurabilirsin'),
+          trailing: const Icon(Icons.search),
+          onTap: () async {
+            final s = await kitleDurakSec(context, baslik: 'İneceğin durak');
+            if (s != null) setState(() => _kDurak = s);
+          },
+        ),
+      ),
+      TextButton.icon(
+        onPressed: () => durakBuradaAc(context),
+        icon: const Icon(Icons.add_location_alt),
+        label: const Text('Aradığın durak yok mu? Duraktayken ekle'),
+      ),
+      const SizedBox(height: 12),
+      Text('Ne kadar kala uyarayım?', style: t.titleMedium),
+      const SizedBox(height: 8),
+      SegmentedButton<double>(
+        segments: const [
+          ButtonSegment(value: 250, label: Text('250 m')),
+          ButtonSegment(value: 400, label: Text('400 m')),
+          ButtonSegment(value: 700, label: Text('700 m')),
+          ButtonSegment(value: 1200, label: Text('1,2 km')),
+        ],
+        selected: {_kEsik},
+        onSelectionChanged: (s) => setState(() => _kEsik = s.first),
+      ),
+      const Padding(
+        padding: EdgeInsets.only(top: 6),
+        child: Text('Bu ilde durak sırası bilinmediği için alarm, durağa kuş uçuşu mesafeye göre çalar.',
+            style: TextStyle(fontSize: 12.5)),
+      ),
+      const SizedBox(height: 16),
+      UyariSecici(secili: _tur, degisti: (t) => setState(() => _tur = t)),
+      const SizedBox(height: 8),
+      FilledButton.icon(
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+        onPressed: d == null || _bekle ? null : _kitleKur,
+        icon: const Icon(Icons.alarm_on),
+        label: const Text('Alarmı kur'),
+      ),
+      if (_mesaj != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_mesaj!)),
+    ]);
   }
 
   /// Yol tarifinde "Alarm kur" denince hat ve iniş durağı buraya doldurulur.
@@ -87,6 +171,7 @@ class _YolculukEkraniState extends State<YolculukEkrani> {
   }
 
   Widget _kurulum(BuildContext context) {
+    if (!Sehirler.secili.value.veriVar) return _kitleKurulum(context);
     final t = Theme.of(context).textTheme;
     final h = _hat;
     final simdi = DateTime.now();
@@ -186,7 +271,7 @@ class _YolculukEkraniState extends State<YolculukEkrani> {
     final t = Theme.of(context).textTheme;
     final renk = Theme.of(context).colorScheme;
     return ListView(padding: const EdgeInsets.all(20), children: [
-      Text('Hat ${d.hat.id} · ${d.hat.ad}', style: t.titleMedium),
+      Text(d.hat.ana.isEmpty ? '${d.hat.id} · ${d.hat.ad}' : 'Hat ${d.hat.id} · ${d.hat.ad}', style: t.titleMedium),
       const SizedBox(height: 4),
       Text(d.hedef.ad, style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
       const SizedBox(height: 24),

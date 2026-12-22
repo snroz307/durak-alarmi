@@ -9,6 +9,7 @@ import '../bekleme.dart';
 import '../izmir.dart';
 import '../sunucu.dart';
 import '../veri.dart';
+import 'kitle.dart';
 import 'secici.dart';
 import 'uyari_secici.dart';
 
@@ -173,6 +174,21 @@ class _BekleEkraniState extends State<BekleEkrani> {
                 trailing: Text(g.sureYazi, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
               ),
             ),
+          const SizedBox(height: 12),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            leading: const Icon(Icons.groups_outlined),
+            title: const Text('Yolcu bildirimleri: son gelenler ve sefer saatleri'),
+            subtitle: const Text('Otobüs gelince "Otobüs geldi" de, durağın saatleri oluşsun', style: TextStyle(fontSize: 12)),
+            children: [
+              DurakBilgisi(
+                key: ValueKey(d.kod),
+                anahtar: d.kod,
+                onerilenHatlar: [for (final g in _liste ?? const <Gelen>[]) g.hat],
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
           const SizedBox(height: 12),
           Text('Kaç dakika kala uyarayım?', style: t.titleMedium),
           const SizedBox(height: 8),
