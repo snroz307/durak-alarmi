@@ -4,12 +4,78 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'hesap.dart';
+import 'veri.dart';
 import 'sehir.dart';
 import 'sunucu_ayar.dart';
 
 export 'hesap.dart' show SunucuHatasi;
 
 /// Topluluk gönderisi: anlık durum, soru, cevap, doluluk bildirimi ya da hat puanı.
+/// Yolcuların birlikte eklediği durak (3 onayla kesinleşir).
+class KitleDurak {
+  final int id;
+  final String ad;
+  final double lat, lng;
+  final int onay;
+  const KitleDurak(this.id, this.ad, this.lat, this.lng, this.onay);
+  factory KitleDurak.json(Map<String, dynamic> j) => KitleDurak(
+        (j['id'] as num).toInt(),
+        j['ad'] as String? ?? 'Durak',
+        (j['lat'] as num).toDouble(),
+        (j['lng'] as num).toDouble(),
+        (j['onay'] as num?)?.toInt() ?? 0,
+      );
+  bool get kesin => onay >= 3;
+  String get anahtar => 'k$id';
+  Durak get durak => Durak(anahtar, ad, lat, lng);
+}
+
+/// Bir durağa son 3 saatte gelen otobüs.
+class SonGelis {
+  final String hat;
+  final DateTime zaman;
+  final bool konumdan; // true: konum paylaşan otobüs geçti, false: duraktaki yolcu "geldi" dedi
+  const SonGelis(this.hat, this.zaman, this.konumdan);
+}
+
+/// Sefer saati istatistiği: [dilim] günün 10 dakikalık dilimi (0 → 00:00).
+class SeferDilimi {
+  final String hat;
+  final int dilim;
+  final int adet;
+  const SeferDilimi(this.hat, this.dilim, this.adet);
+}
+
+/// Konum paylaşan bir otobüsün bu durağa tahmini varışı.
+class KitleTahmin {
+  final String hat;
+  final int dakika;
+  final int olcum; // tahminin dayandığı geçmiş yolculuk sayısı
+  const KitleTahmin(this.hat, this.dakika, this.olcum);
+}
+
+/// Bir hattın belli bir gün tipi ve saatindeki yolcu bildirimlerinin toplamı.
+class YolcuIstatistik {
+  final String hat;
+  final int saat;
+  final int adet;
+  final int dogrulanan;
+  final double ortalama; // 1 Boş … 4 Aşırı dolu
+  const YolcuIstatistik(this.hat, this.saat, this.adet, this.dogrulanan, this.ortalama);
+  factory YolcuIstatistik.json(Map<String, dynamic> j) {
+    final a = (j['agirlik'] as num?)?.toDouble() ?? 0;
+    final t = (j['agirlikli'] as num?)?.toDouble() ?? 0;
+    return YolcuIstatistik(
+      j['hat'] as String? ?? '',
+      (j['saat'] as num?)?.toInt() ?? 0,
+      (j['adet'] as num?)?.toInt() ?? 0,
+      (j['dogrulanan'] as num?)?.toInt() ?? 0,
+      a > 0 ? (t / a).clamp(1.0, 4.0).toDouble() : 0.0,
+    );
+  }
+  String get ad => dolulukAdlari[ortalama.round().clamp(1, 4)];
+}
+
 /// Yönetici panelinde şikâyet edilmiş bir paylaşım.
 class Bildirilen {
   final int id;
@@ -289,6 +355,151 @@ class Sunucu {
     }
     return m;
   }
+
+  /// Yolcu bildirimlerinden biriken yoğunluk (verisi olmayan şehirler için tahmin). [gun]: 0 hafta içi, 1 cmt, 2 pazar.
+  static final _istatistikOnbellek = <String, (DateTime, List<YolcuIstatistik>)>{};
+  static void istatistikTazele() => _istatistikOnbellek.clear();
+  static Future<List<YolcuIstatistik>> yolcuIstatistik(int gun) async {
+    if (!hazir) return const [];
+    final anahtar = '$_il-$gun';
+    final o = _istatistikOnbellek[anahtar];
+    if (o != null && DateTime.now().difference(o.$1).inMinutes < 5) return o.$2;
+    final r = await http
+        .get(
+          _adres('doluluk_istatistik', {
+            'select': 'hat,saat,adet,dogrulanan,agirlik,agirlikli',
+            'il': 'eq.$_il',
+            'gun': 'eq.$gun',
+            'limit': '5000',
+          }),
+          headers: await _baslik(),
+        )
+        .timeout(_sure);
+    if (r.statusCode != 200) throw SunucuHatasi('Sunucu hatası ${r.statusCode}');
+    final l = [for (final e in jsonDecode(r.body) as List) YolcuIstatistik.json(e as Map<String, dynamic>)];
+    _istatistikOnbellek[anahtar] = (DateTime.now(), l);
+    return l;
+  }
+
+  // ─────────── Yolcularla birlikte: duraklar, "otobüs geldi", sefer saatleri, güzergâh ───────────
+
+  static Future<List<KitleDurak>> kitleDuraklar() async {
+    if (!hazir) return const [];
+    final r = await http
+        .get(_adres('kitle_duraklar', {'select': 'id,ad,lat,lng,onay', 'il': 'eq.$_il', 'limit': '5000'}),
+            headers: await _baslik())
+        .timeout(_sure);
+    if (r.statusCode != 200) throw SunucuHatasi('Sunucu hatası ${r.statusCode}');
+    return [for (final e in jsonDecode(r.body) as List) KitleDurak.json(e as Map<String, dynamic>)];
+  }
+
+  /// Otobüsün sık durduğu ama henüz durak eklenmemiş yerler.
+  static Future<List<(double, double, int)>> durmaOnerileri() async {
+    if (!hazir) return const [];
+    final r = await http
+        .post(_adres('rpc/durma_onerileri'), headers: await _baslik(), body: jsonEncode({'p_il': _il}))
+        .timeout(_sure);
+    if (r.statusCode != 200) return const [];
+    return [
+      for (final e in jsonDecode(r.body) as List)
+        ((e['lat'] as num).toDouble(), (e['lng'] as num).toDouble(), (e['adet'] as num).toInt()),
+    ];
+  }
+
+  static Future<Map<String, dynamic>> durakOner(String ad, double lat, double lng, double dogruluk) =>
+      Hesap.islev({'islem': 'durak_oner', 'il': _il, 'ad': ad, 'lat': lat, 'lng': lng, 'dogruluk': dogruluk});
+
+  static Future<Map<String, dynamic>> durakOnayla(int id, double lat, double lng, double dogruluk) =>
+      Hesap.islev({'islem': 'durak_onayla', 'id': id, 'lat': lat, 'lng': lng, 'dogruluk': dogruluk});
+
+  static Future<void> geldiBildir(String hat, String durak, double lat, double lng, double dogruluk) async {
+    await Hesap.islev(
+        {'islem': 'geldi', 'il': _il, 'hat': hat, 'durak': durak, 'lat': lat, 'lng': lng, 'dogruluk': dogruluk});
+  }
+
+  /// Yolcu durağından geçtiği görülen hatlar (en sık önce).
+  static Future<List<(String, int)>> durakHatlari(int durakId) async {
+    if (!hazir) return const [];
+    final r = await http
+        .get(_adres('kitle_durak_hatlari', {'select': 'hat,adet', 'durak': 'eq.$durakId', 'order': 'adet.desc'}),
+            headers: await _baslik())
+        .timeout(_sure);
+    if (r.statusCode != 200) return const [];
+    return [for (final e in jsonDecode(r.body) as List) (e['hat'] as String, (e['adet'] as num).toInt())];
+  }
+
+  static Future<List<SonGelis>> sonGelisler(String durak) async {
+    if (!hazir) return const [];
+    final r = await http
+        .get(
+          _adres('son_gecisler', {
+            'select': 'hat,kaynak,zaman',
+            'il': 'eq.$_il',
+            'durak': 'eq.$durak',
+            'order': 'zaman.desc',
+            'limit': '30',
+          }),
+          headers: await _baslik(),
+        )
+        .timeout(_sure);
+    if (r.statusCode != 200) return const [];
+    return [
+      for (final e in jsonDecode(r.body) as List)
+        SonGelis(e['hat'] as String, DateTime.parse(e['zaman'] as String).toLocal(), e['kaynak'] == 'konum'),
+    ];
+  }
+
+  static Future<List<SeferDilimi>> seferSaatleri(String durak, int gun) async {
+    if (!hazir) return const [];
+    final r = await http
+        .get(
+          _adres('gelis_istatistik', {
+            'select': 'hat,dilim,adet',
+            'il': 'eq.$_il',
+            'durak': 'eq.$durak',
+            'gun': 'eq.$gun',
+            'order': 'dilim.asc',
+            'limit': '2000',
+          }),
+          headers: await _baslik(),
+        )
+        .timeout(_sure);
+    if (r.statusCode != 200) return const [];
+    return [
+      for (final e in jsonDecode(r.body) as List)
+        SeferDilimi(e['hat'] as String, (e['dilim'] as num).toInt(), (e['adet'] as num).toInt()),
+    ];
+  }
+
+  static Future<List<KitleTahmin>> kitleTahmin(int durakId) async {
+    if (!hazir) return const [];
+    final r = await http
+        .post(_adres('rpc/kitle_tahmin'), headers: await _baslik(), body: jsonEncode({'p_durak': durakId}))
+        .timeout(_sure);
+    if (r.statusCode != 200) return const [];
+    return [
+      for (final e in jsonDecode(r.body) as List)
+        KitleTahmin(e['hat'] as String, (e['dakika'] as num).toInt(), (e['olcum'] as num).toInt()),
+    ];
+  }
+
+  /// Yolculardan öğrenilen güzergâh kareleri (en az 3 yolculuk). Değerler: kare köşesi enlem/boylam × 1000.
+  static Future<List<(int, int, int)>> guzergah(String hat) async {
+    if (!hazir) return const [];
+    final r = await http
+        .get(
+          _adres('guzergah_hucreleri', {'select': 'hx,hy,adet', 'il': 'eq.$_il', 'hat': 'eq.$hat', 'limit': '5000'}),
+          headers: await _baslik(),
+        )
+        .timeout(_sure);
+    if (r.statusCode != 200) return const [];
+    return [
+      for (final e in jsonDecode(r.body) as List)
+        ((e['hx'] as num).toInt(), (e['hy'] as num).toInt(), (e['adet'] as num).toInt()),
+    ];
+  }
+
+  static Future<void> yoneticiDurakSil(int id) => _yoneticiIslem('yonetici_durak_sil', id);
 
   // ───────────── Canlı konum paylaşımı ─────────────
   static double _yuvarla(double v) => (v * 10000).roundToDouble() / 10000; // ~11 m

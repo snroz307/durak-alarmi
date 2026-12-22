@@ -224,7 +224,7 @@ class Alarm {
     bildirim.show(
       _yolId,
       '${d.hedef.ad} · $yazi',
-      'Hat ${d.hat.id} · alarm ${mesafeYaz(d.esik)} kala çalacak',
+      '${d.hat.ana.isEmpty ? d.hat.id : 'Hat ${d.hat.id}'} · alarm ${mesafeYaz(d.esik)} kala çalacak',
       const NotificationDetails(
         android: AndroidNotificationDetails(_yolKanal, 'Yolculuk durumu',
             importance: Importance.low,

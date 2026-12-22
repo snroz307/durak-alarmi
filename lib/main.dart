@@ -6,6 +6,7 @@ import 'ekranlar/ariza.dart';
 import 'ekranlar/bekle.dart';
 import 'ekranlar/giris.dart';
 import 'ekranlar/harita.dart';
+import 'ekranlar/kitle.dart';
 import 'ekranlar/kvkk.dart';
 import 'ekranlar/otobusum_ekrani.dart';
 import 'ekranlar/topluluk.dart';
@@ -214,9 +215,9 @@ class _AnaSayfaState extends State<AnaSayfa> {
   Widget _ekran(int i, Sehir s) {
     switch (i) {
       case 0:
-        return s.veriVar ? const YolculukEkrani() : const _VeriYok('Durak alarmı');
+        return const YolculukEkrani(); // verisi olmayan illerde yolcu duraklarıyla çalışır
       case 1:
-        return s.veriVar ? const BekleEkrani() : const _VeriYok('Otobüs bekleme');
+        return s.veriVar ? const BekleEkrani() : const KitleBekleEkrani();
       case 2:
         return const HaritaEkrani();
       case 3:
